@@ -279,8 +279,6 @@ export const en: Strings = {
     sent: (email: string) => `We sent a code to ${email}.`,
     explain: "We use your email to save your goals in the cloud. We'll send you a code, no passwords.",
     code: 'Code',
-    password: 'Password',
-    reviewPassword: "Enter this account's password.",
     email: 'Email',
     emailPlaceholder: 'you@email.com',
     otherEmail: 'Use another email',

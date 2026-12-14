@@ -1,16 +1,33 @@
-import type { SupabaseClient } from '@supabase/supabase-js';
-
-import { runSync, SYNC_COLUMNS, SYNC_ORDER, type SyncPorts, type SyncResult, type SyncRow, type SyncTable } from '@/lib/sync';
+import {
+  runSync,
+  SYNC_COLUMNS,
+  SYNC_ORDER,
+  toRemoteRow,
+  type SyncPorts,
+  type SyncResult,
+  type SyncRow,
+  type SyncTable,
+} from '@/lib/sync';
 
 import { db } from './client';
+import { apiRequest } from './cloud';
 import { getKv, setKv } from './repo';
 
+/** Máximo de brote-api por página de pull y por llamada de push. */
 const PAGE_SIZE = 1000;
 const PUSH_BATCH = 500;
 const LOOKUP_BATCH = 500;
 const SYNC_USER_KEY = 'sync_user';
 
-const cursorKey = (table: SyncTable) => `last_pulled_at:${table}`;
+/** `synced_at` del servidor de la última fila traída. Cambió de nombre al dejar Supabase. */
+const cursorKey = (table: SyncTable) => `last_synced_at:${table}`;
+
+type SyncPull = {
+  page: Record<string, unknown>[];
+  is_done: boolean;
+  next_cursor: string | null;
+  max_synced_at: string | null;
+};
 
 function chunk<T>(items: readonly T[], size: number): T[][] {
   const chunks: T[][] = [];
@@ -18,26 +35,24 @@ function chunk<T>(items: readonly T[], size: number): T[][] {
   return chunks;
 }
 
-function makePorts(client: SupabaseClient): SyncPorts {
+function makePorts(): SyncPorts {
   return {
     getCursor: (table) => getKv(cursorKey(table)),
     setCursor: (table, cursor) => setKv(cursorKey(table), cursor),
 
-    async fetchRemote(table, cursor) {
+    async fetchRemote(table, since) {
       const rows: Record<string, unknown>[] = [];
-      for (let from = 0; ; from += PAGE_SIZE) {
-        let query = client
-          .from(table)
-          .select(SYNC_COLUMNS[table].join(','))
-          .order('updated_at')
-          .order('id')
-          .range(from, from + PAGE_SIZE - 1);
-        if (cursor) query = query.gt('updated_at', cursor);
-        const { data, error } = await query;
-        if (error) throw error;
-        const page = (data ?? []) as unknown as Record<string, unknown>[];
-        rows.push(...page);
-        if (page.length < PAGE_SIZE) return rows;
+      let latest: string | null = null;
+      let page: string | null = null;
+      for (;;) {
+        const params = new URLSearchParams({ table, limit: String(PAGE_SIZE) });
+        if (since) params.set('since', since);
+        if (page) params.set('cursor', page);
+        const res: SyncPull = await apiRequest<SyncPull>('GET', `/v1/sync/pull?${params}`);
+        rows.push(...res.page);
+        latest = res.max_synced_at ?? latest;
+        if (res.is_done || !res.next_cursor) return { rows, cursor: latest };
+        page = res.next_cursor;
       }
     },
 
@@ -70,8 +85,7 @@ function makePorts(client: SupabaseClient): SyncPorts {
 
     async upsertRemote(table, rows) {
       for (const batch of chunk(rows, PUSH_BATCH)) {
-        const { error } = await client.from(table).upsert(batch, { onConflict: 'id' });
-        if (error) throw error;
+        await apiRequest('POST', '/v1/sync/push', { [table]: batch.map((row) => toRemoteRow(table, row)) });
       }
     },
 
@@ -131,7 +145,7 @@ function prepareForUser(userId: string) {
   });
 }
 
-export async function performSync(client: SupabaseClient, userId: string): Promise<SyncResult> {
+export async function performSync(userId: string): Promise<SyncResult> {
   prepareForUser(userId);
-  return runSync(makePorts(client));
+  return runSync(makePorts());
 }

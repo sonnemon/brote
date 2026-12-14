@@ -1,4 +1,3 @@
-import type { Session } from '@supabase/supabase-js';
 import { useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 
@@ -6,7 +5,6 @@ import {
   createDevPurchases,
   createUnavailablePurchases,
   isPlusActive,
-  isReviewEmail,
   isTrialActive,
   latestPlusUntil,
   trialDaysLeft,
@@ -15,6 +13,20 @@ import {
   type PurchasesProvider,
 } from '@/lib/purchases';
 
+import {
+  ApiError,
+  apiRequest,
+  authRequest,
+  clearTokens,
+  currentRefreshToken,
+  hasStoredSession,
+  isCloudConfigured,
+  onSessionEnded,
+  refreshSession,
+  saveTokens,
+  type AuthUser,
+  type Tokens,
+} from './cloud';
 import { deleteKv, getKv, setKv } from './repo';
 import {
   createRevenueCatPurchases,
@@ -24,7 +36,6 @@ import {
   refreshRevenueCat,
 } from './revenuecat';
 import { reloadGoals, setAfterWrite } from './store';
-import { supabase } from './supabase';
 import { clearLocalData, forgetSyncUser, hasUnbackedChanges, performSync } from './sync';
 
 const DEV_PLUS_KEY = 'dev_plus_until';
@@ -33,6 +44,8 @@ const LAST_SYNC_KEY = 'last_sync_at';
 const TRIAL_KEY = 'trial_started_at';
 /** Último entitlement conocido de RevenueCat, para arrancar sin red. */
 const STORE_PLUS_KEY = 'store_plus_until';
+/** La última cuenta con sesión, para arrancar sin red sabiendo quién es (la sesión es el refresh token). */
+const ACCOUNT_KEY = 'account';
 const WRITE_DEBOUNCE_MS = 1500;
 
 export type SyncStatus = 'idle' | 'syncing' | 'error';
@@ -62,7 +75,7 @@ const purchases: PurchasesProvider = isRevenueCatEnabled
     ? createDevPurchases({ get: () => getKv(DEV_PLUS_KEY), set: (value) => setKv(DEV_PLUS_KEY, value) })
     : createUnavailablePurchases();
 
-let session: Session | null = null;
+let session: AuthUser | null = null;
 let syncStatus: SyncStatus = 'idle';
 
 /** La prueba empieza la primera vez que se abre la app (o la primera vez tras esta versión). */
@@ -75,7 +88,7 @@ function trialStartedAt(): string {
   return started;
 }
 
-/** Pro comprado: tienda (RevenueCat), servidor (plus_until en Supabase) o stub de desarrollo. */
+/** Pro comprado: tienda (RevenueCat), servidor (plus_until en brote-api) o stub de desarrollo. */
 function purchasedUntil(): string | null {
   const dev = __DEV__ && !isRevenueCatEnabled ? getKv(DEV_PLUS_KEY) : null;
   return latestPlusUntil(dev, getKv(SERVER_PLUS_KEY), getKv(STORE_PLUS_KEY));
@@ -105,8 +118,8 @@ function compute(): Account {
     purchased,
     trialDaysLeft: trialDaysLeft(trialStartedAt(), now),
     proUntil: purchased ? until : inTrial ? trialEnd.toISOString() : null,
-    email: session?.user.email ?? null,
-    cloudConfigured: supabase !== null,
+    email: session?.email ?? null,
+    cloudConfigured: isCloudConfigured,
     syncStatus,
     lastSyncAt: getKv(LAST_SYNC_KEY),
   };
@@ -142,7 +155,7 @@ let running = false;
 let rerun = false;
 
 async function runSyncNow() {
-  if (!supabase || !session || !computePlus()) return;
+  if (!isCloudConfigured || !session || !computePlus()) return;
   if (running) {
     rerun = true;
     return;
@@ -151,7 +164,7 @@ async function runSyncNow() {
   syncStatus = 'syncing';
   publish();
   try {
-    const { pulled } = await performSync(supabase, session.user.id);
+    const { pulled } = await performSync(session.id);
     if (pulled > 0) reloadGoals();
     setKv(LAST_SYNC_KEY, new Date().toISOString());
     syncStatus = 'idle';
@@ -177,23 +190,34 @@ export function requestSync(delayMs = 0) {
 }
 
 async function refreshProfile() {
-  if (!supabase || !session) return;
-  const { data, error } = await supabase
-    .from('profiles')
-    .select('plus_until')
-    .eq('user_id', session.user.id)
-    .maybeSingle();
-  if (error) return; // Sin red se conserva el último valor conocido.
-  if (data?.plus_until) setKv(SERVER_PLUS_KEY, data.plus_until);
-  else deleteKv(SERVER_PLUS_KEY);
+  if (!isCloudConfigured || !session) return;
+  try {
+    const profile = await apiRequest<{ plus_until: string | null }>('GET', '/v1/me');
+    if (profile.plus_until) setKv(SERVER_PLUS_KEY, profile.plus_until);
+    else deleteKv(SERVER_PLUS_KEY);
+  } catch {
+    // Sin red se conserva el último valor conocido.
+  }
 }
 
-async function onSessionChanged(next: Session | null) {
-  const changedUser = next?.user.id !== session?.user.id;
+function readKnownAccount(): AuthUser | null {
+  const raw = getKv(ACCOUNT_KEY);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as AuthUser;
+  } catch {
+    return null;
+  }
+}
+
+async function onSessionChanged(next: AuthUser | null) {
+  if (next) setKv(ACCOUNT_KEY, JSON.stringify({ id: next.id, email: next.email ?? null }));
+  else deleteKv(ACCOUNT_KEY);
+  const changedUser = next?.id !== session?.id;
   session = next;
   // Las compras siguen a la cuenta: al entrar en otro celular se recupera Pro. Se identifica antes de
   // avisar, para que la pantalla vea la sesión y el Pro de esa cuenta a la vez.
-  if (changedUser) await identifyRevenueCat(next?.user.id ?? null);
+  if (changedUser) await identifyRevenueCat(next?.id ?? null);
   publish();
   if (next && changedUser) {
     await refreshProfile();
@@ -202,17 +226,30 @@ async function onSessionChanged(next: Session | null) {
   }
 }
 
+/** Recupera la sesión guardada. Sin red se queda con la última cuenta conocida y el sync reintenta luego. */
+function restoreSession() {
+  // El servidor terminó la sesión (cerrada en otro celular, revocada o cuenta borrada).
+  onSessionEnded(() => void onSessionChanged(null));
+
+  const known = readKnownAccount();
+  if (!hasStoredSession()) {
+    if (known) void onSessionChanged(null);
+    return;
+  }
+  refreshSession()
+    .then((tokens) => onSessionChanged(tokens.user))
+    .catch((e) => {
+      if (e instanceof ApiError && e.code === 'NETWORK' && known) void onSessionChanged(known);
+      // Un 401 ya cerró la sesión con onSessionEnded.
+    });
+}
+
 /** Arranca sesión, disparadores de sync y escucha de foreground. Devuelve la limpieza. */
 export function initAccount(): () => void {
   setAfterWrite(() => requestSync(WRITE_DEBOUNCE_MS));
   const stopRevenueCat = initRevenueCat(setStoreUntil);
 
-  // Dentro del callback de auth no se puede llamar a Supabase sin riesgo de bloqueo: se difiere.
-  const authSubscription = supabase?.auth.onAuthStateChange((_event, next) => {
-    setTimeout(() => void onSessionChanged(next), 0);
-  });
-
-  if (supabase) supabase.auth.startAutoRefresh();
+  if (isCloudConfigured) restoreSession();
 
   // Al terminar la prueba con la app abierta, se bloquea Pro en ese momento.
   const msToTrialEnd = trialEndsAt(trialStartedAt()).getTime() - Date.now();
@@ -220,13 +257,10 @@ export function initAccount(): () => void {
 
   const appState = AppState.addEventListener('change', (state) => {
     if (state === 'active') {
-      supabase?.auth.startAutoRefresh();
       publish(); // Recalcula la prueba aunque no haya red.
       void refreshRevenueCat();
       void refreshProfile().then(publish);
       requestSync();
-    } else {
-      supabase?.auth.stopAutoRefresh();
     }
   });
 
@@ -234,7 +268,6 @@ export function initAccount(): () => void {
     setAfterWrite(null);
     stopRevenueCat();
     if (trialTimer) clearTimeout(trialTimer);
-    authSubscription?.data.subscription.unsubscribe();
     appState.remove();
   };
 }
@@ -271,32 +304,37 @@ export function setDevTrialEnded(ended: boolean) {
 
 export class CloudNotConfiguredError extends Error {}
 
-function requireClient() {
-  if (!supabase) throw new CloudNotConfiguredError();
-  return supabase;
+function requireCloud() {
+  if (!isCloudConfigured) throw new CloudNotConfiguredError();
 }
 
+/**
+ * Envía el código de entrada (la primera vez crea la cuenta). La cuenta de revisión de App Store usa
+ * la misma pantalla con un código fijo configurado en sonnemon-auth.
+ */
 export async function sendEmailCode(email: string) {
-  // La cuenta de revisión entra con contraseña: no se envía código.
-  if (isReviewEmail(email)) {
-    requireClient();
-    return;
-  }
-  const { error } = await requireClient().auth.signInWithOtp({
-    email: email.trim(),
-    options: { shouldCreateUser: true },
-  });
-  if (error) throw error;
+  requireCloud();
+  await authRequest('POST', '/v1/sign-in/otp', { email: email.trim() });
 }
 
-export async function verifyEmailCode(email: string, token: string) {
-  if (isReviewEmail(email)) {
-    const { error } = await requireClient().auth.signInWithPassword({ email: email.trim(), password: token });
-    if (error) throw error;
-    return;
-  }
-  const { error } = await requireClient().auth.verifyOtp({ email: email.trim(), token: token.trim(), type: 'email' });
-  if (error) throw error;
+export async function verifyEmailCode(email: string, code: string) {
+  requireCloud();
+  const tokens = await authRequest<Tokens>('POST', '/v1/sign-in/otp/verify', {
+    email: email.trim(),
+    code: code.trim(),
+  });
+  await saveTokens(tokens);
+  await onSessionChanged(tokens.user);
+}
+
+/** Cierra la sesión en sonnemon-auth (si hay red) y la olvida en este celular. */
+async function endSession() {
+  const token = currentRefreshToken();
+  if (token) await authRequest('POST', '/v1/sign-out', { refreshToken: token }).catch(() => {});
+  await clearTokens();
+  deleteKv(ACCOUNT_KEY);
+  session = null;
+  await identifyRevenueCat(null);
 }
 
 async function waitForSync() {
@@ -316,7 +354,7 @@ export async function syncBeforeSignOut(): Promise<boolean> {
   await waitForSync();
   await runSyncNow();
   await waitForSync();
-  return session ? !hasUnbackedChanges(session.user.id) : true;
+  return session ? !hasUnbackedChanges(session.id) : true;
 }
 
 /** Cierra la sesión y quita las metas del celular: son de la cuenta y siguen en su respaldo. */
@@ -326,7 +364,8 @@ export async function signOut() {
     debounce = null;
   }
   await waitForSync();
-  await requireClient().auth.signOut({ scope: 'local' });
+  requireCloud();
+  await endSession();
   clearLocalData();
   deleteKv(SERVER_PLUS_KEY);
   deleteKv(LAST_SYNC_KEY);
@@ -335,20 +374,23 @@ export async function signOut() {
 }
 
 /**
- * Borra la cuenta y su respaldo en la nube (metas, registros y perfil, por cascade en el servidor).
- * Las metas de este celular se conservan, como al cerrar sesión. La compra de Pro sigue ligada a la
- * cuenta de la tienda y se puede restaurar.
+ * Borra el respaldo en la nube (brote-api) y luego la cuenta (sonnemon-auth). Las metas de este
+ * celular se conservan. La compra de Pro sigue ligada a la cuenta de la tienda y se puede restaurar.
  */
 export async function deleteAccount() {
-  const client = requireClient();
+  requireCloud();
   if (debounce) {
     clearTimeout(debounce);
     debounce = null;
   }
-  const { error } = await client.rpc('delete_my_account');
-  if (error) throw error;
-  // El usuario ya no existe: se limpia la sesión local sin llamar al servidor.
-  await client.auth.signOut({ scope: 'local' });
+  await waitForSync();
+  await apiRequest('DELETE', '/v1/me');
+  await authRequest('DELETE', '/v1/me', undefined, { token: true });
+  // El usuario ya no existe: se olvida la sesión sin llamar al servidor.
+  await clearTokens();
+  deleteKv(ACCOUNT_KEY);
+  session = null;
+  await identifyRevenueCat(null);
   // Las metas se quedan en el celular, sin dueño: si entra otra cuenta, se suben a ella.
   forgetSyncUser();
   deleteKv(SERVER_PLUS_KEY);

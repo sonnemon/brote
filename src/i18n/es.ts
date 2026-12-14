@@ -284,8 +284,6 @@ export const es = {
     sent: (email: string) => `Enviamos un código a ${email}.`,
     explain: 'Con tu correo guardamos tus metas en la nube. Te enviaremos un código, sin contraseñas.',
     code: 'Código',
-    password: 'Contraseña',
-    reviewPassword: 'Escribe la contraseña de esta cuenta.',
     email: 'Correo',
     emailPlaceholder: 'tu@correo.com',
     otherEmail: 'Usar otro correo',

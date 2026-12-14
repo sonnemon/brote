@@ -2,7 +2,7 @@ export type SyncTable = 'goals' | 'entries';
 
 export type SyncRow = { id: string; updated_at: string } & Record<string, unknown>;
 
-/** Columnas compartidas con Supabase; `dirty` es solo local y `user_id` solo remoto. */
+/** Columnas compartidas con brote-api; `dirty` es solo local y `synced_at` solo remoto. */
 export const SYNC_COLUMNS: Record<SyncTable, readonly string[]> = {
   goals: [
     'id',
@@ -41,8 +41,8 @@ const TIMESTAMP_COLUMNS = new Set([
 ]);
 
 /**
- * Deja una fila remota con el formato local. Postgres devuelve "…+00:00" y localmente
- * se guarda "…Z": sin normalizar, los mismos instantes serían cadenas distintas.
+ * Deja una fila remota con el formato local: solo las columnas locales, y las fechas como "…Z"
+ * (si el servidor mandara "…+00:00", los mismos instantes serían cadenas distintas).
  */
 export function normalizeRemoteRow(table: SyncTable, remote: Record<string, unknown>): SyncRow {
   const row: Record<string, unknown> = {};
@@ -59,10 +59,26 @@ export function shouldApplyRemote(localUpdatedAt: string | undefined, remoteUpda
   return new Date(remoteUpdatedAt).getTime() > new Date(localUpdatedAt).getTime();
 }
 
+/**
+ * Campos de brote-api que la app todavía no guarda (metas anidadas). Mientras tanto, toda meta se sube
+ * como una meta simple sin meta principal.
+ */
+const GOAL_DEFAULTS = { parent_id: null, kind: 'numeric', template: null, weight: 1 } as const;
+
+/** Fila local → cuerpo que espera brote-api: solo las columnas compartidas, más los campos que faltan. */
+export function toRemoteRow(table: SyncTable, row: SyncRow): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const column of SYNC_COLUMNS[table]) out[column] = row[column] ?? null;
+  return table === 'goals' ? { ...GOAL_DEFAULTS, ...out } : out;
+}
+
+/** Filas que cambiaron desde el cursor y el cursor nuevo que dio el servidor (null si no hubo filas). */
+export type RemotePull = { rows: Record<string, unknown>[]; cursor: string | null };
+
 export type SyncPorts = {
   getCursor(table: SyncTable): string | null;
   setCursor(table: SyncTable, cursor: string): void;
-  fetchRemote(table: SyncTable, cursor: string | null): Promise<Record<string, unknown>[]>;
+  fetchRemote(table: SyncTable, cursor: string | null): Promise<RemotePull>;
   getLocalUpdatedAt(table: SyncTable, ids: string[]): Map<string, string>;
   applyRemote(table: SyncTable, rows: SyncRow[]): void;
   readDirty(table: SyncTable): SyncRow[];
@@ -80,16 +96,17 @@ export type SyncResult = { pulled: number; pushed: number };
 export async function runSync(ports: SyncPorts): Promise<SyncResult> {
   let pulled = 0;
   for (const table of SYNC_ORDER) {
-    const rows = (await ports.fetchRemote(table, ports.getCursor(table))).map((row) => normalizeRemoteRow(table, row));
-    if (rows.length === 0) continue;
-
-    const local = ports.getLocalUpdatedAt(table, rows.map((row) => row.id));
-    const newer = rows.filter((row) => shouldApplyRemote(local.get(row.id), row.updated_at));
-    if (newer.length > 0) ports.applyRemote(table, newer);
-    pulled += newer.length;
-
-    const latest = rows.reduce((max, row) => (row.updated_at > max ? row.updated_at : max), rows[0].updated_at);
-    ports.setCursor(table, latest);
+    const remote = await ports.fetchRemote(table, ports.getCursor(table));
+    const rows = remote.rows.map((row) => normalizeRemoteRow(table, row));
+    if (rows.length > 0) {
+      const local = ports.getLocalUpdatedAt(table, rows.map((row) => row.id));
+      const newer = rows.filter((row) => shouldApplyRemote(local.get(row.id), row.updated_at));
+      if (newer.length > 0) ports.applyRemote(table, newer);
+      pulled += newer.length;
+    }
+    // El cursor es la hora del servidor (synced_at), no la del celular: así no se pierde una edición
+    // hecha sin conexión que sube tarde con un updated_at viejo.
+    if (remote.cursor) ports.setCursor(table, remote.cursor);
   }
 
   let pushed = 0;

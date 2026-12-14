@@ -14,12 +14,22 @@ import {
   trialEndsAt,
   untilFromEntitlement,
 } from './purchases';
-import { normalizeRemoteRow, runSync, shouldApplyRemote, type SyncPorts, type SyncRow, type SyncTable } from './sync';
+import {
+  normalizeRemoteRow,
+  runSync,
+  shouldApplyRemote,
+  toRemoteRow,
+  type SyncPorts,
+  type SyncRow,
+  type SyncTable,
+} from './sync';
 
-type Row = SyncRow & { dirty?: boolean; name?: string };
+type Row = SyncRow & { dirty?: boolean; name?: string; synced_at?: string };
 
-/** Simula sqlite y Supabase en memoria. */
+/** Simula sqlite y brote-api en memoria. El servidor marca cada escritura con su propio reloj. */
 function makeWorld() {
+  let clock = 0;
+  const serverNow = () => new Date(Date.UTC(2027, 0, 1) + ++clock * 1000).toISOString();
   const local: Record<SyncTable, Map<string, Row>> = { goals: new Map(), entries: new Map() };
   const remote: Record<SyncTable, Map<string, Row>> = { goals: new Map(), entries: new Map() };
   const cursors: Partial<Record<SyncTable, string>> = {};
@@ -31,9 +41,11 @@ function makeWorld() {
     setCursor: (t, c) => {
       cursors[t] = c;
     },
-    fetchRemote: async (t, cursor) => {
+    fetchRemote: async (t, since) => {
       calls.push(`pull:${t}`);
-      return [...remote[t].values()].filter((r) => !cursor || new Date(r.updated_at) > new Date(cursor));
+      const rows = [...remote[t].values()].filter((r) => !since || r.synced_at! > since);
+      const cursor = rows.reduce<string | null>((max, r) => (max && max > r.synced_at! ? max : r.synced_at!), null);
+      return { rows, cursor };
     },
     getLocalUpdatedAt: (t, ids) =>
       new Map(ids.filter((id) => local[t].has(id)).map((id) => [id, local[t].get(id)!.updated_at])),
@@ -42,7 +54,7 @@ function makeWorld() {
     upsertRemote: async (t, rows) => {
       calls.push(`push:${t}`);
       if (failUpsert) throw new Error('offline');
-      rows.forEach((r) => remote[t].set(r.id, { ...r, dirty: undefined }));
+      rows.forEach((r) => remote[t].set(r.id, { ...r, dirty: undefined, synced_at: serverNow() }));
     },
     markClean: (t, rows) =>
       rows.forEach((r) => {
@@ -50,7 +62,9 @@ function makeWorld() {
         if (row && row.updated_at === r.updated_at) row.dirty = false;
       }),
   };
-  return { local, remote, cursors, calls, ports, setFail: (v: boolean) => (failUpsert = v) };
+  /** Otra copia escribe en la nube. */
+  const writeRemote = (t: SyncTable, row: Row) => remote[t].set(row.id, { ...row, synced_at: serverNow() });
+  return { local, remote, cursors, calls, ports, writeRemote, setFail: (v: boolean) => (failUpsert = v) };
 }
 
 const T1 = '2026-11-01T10:00:00.000Z';
@@ -88,6 +102,23 @@ describe('normalizeRemoteRow', () => {
   });
 });
 
+describe('toRemoteRow', () => {
+  it('sube las metas como metas simples mientras la app no guarde metas anidadas', () => {
+    const row = toRemoteRow('goals', { id: 'g', updated_at: T1, name: 'Leer' } as SyncRow);
+    expect(row).toMatchObject({ id: 'g', name: 'Leer', parent_id: null, kind: 'numeric', template: null, weight: 1 });
+    expect(row.deleted_at).toBeNull();
+  });
+  it('no sube columnas que solo existen en el celular', () => {
+    const row = toRemoteRow('goals', { id: 'g', updated_at: T1, dirty: 1 } as SyncRow);
+    expect(row).not.toHaveProperty('dirty');
+  });
+  it('los registros no llevan campos de metas', () => {
+    const row = toRemoteRow('entries', { id: 'e', updated_at: T1, dirty: 1 } as SyncRow);
+    expect(row).not.toHaveProperty('kind');
+    expect(row).not.toHaveProperty('dirty');
+  });
+});
+
 describe('runSync', () => {
   it('trae antes de subir y metas antes que registros', async () => {
     const w = makeWorld();
@@ -108,7 +139,7 @@ describe('runSync', () => {
   it('una fila local vieja no pisa una más nueva de la nube', async () => {
     const w = makeWorld();
     w.local.goals.set('g', { id: 'g', updated_at: T1, name: 'vieja', dirty: true });
-    w.remote.goals.set('g', { id: 'g', updated_at: T2, name: 'nueva' });
+    w.writeRemote('goals', { id: 'g', updated_at: T2, name: 'nueva' });
     await runSync(w.ports);
     expect(w.remote.goals.get('g')!.name).toBe('nueva');
     expect(w.local.goals.get('g')!.dirty).toBe(false);
@@ -117,17 +148,35 @@ describe('runSync', () => {
   it('una fila local más nueva gana y se sube', async () => {
     const w = makeWorld();
     w.local.goals.set('g', { id: 'g', updated_at: T2, name: 'local', dirty: true });
-    w.remote.goals.set('g', { id: 'g', updated_at: T1, name: 'nube' });
+    w.writeRemote('goals', { id: 'g', updated_at: T1, name: 'nube' });
     await runSync(w.ports);
     expect(w.remote.goals.get('g')!.name).toBe('local');
   });
 
-  it('avanza el cursor con la fecha de las filas remotas', async () => {
+  it('guarda como cursor la hora del servidor, no la del celular', async () => {
     const w = makeWorld();
-    w.remote.goals.set('a', { id: 'a', updated_at: T2 });
-    w.remote.goals.set('b', { id: 'b', updated_at: T1 });
+    w.writeRemote('goals', { id: 'a', updated_at: T2 });
+    w.writeRemote('goals', { id: 'b', updated_at: T1 });
     await runSync(w.ports);
-    expect(w.cursors.goals).toBe(T2);
+    expect(w.cursors.goals).toBe(w.remote.goals.get('b')!.synced_at);
+  });
+
+  it('trae una edición sin conexión que subió tarde con un updated_at viejo', async () => {
+    const w = makeWorld();
+    w.writeRemote('goals', { id: 'a', updated_at: T2 });
+    await runSync(w.ports);
+    w.writeRemote('goals', { id: 'b', updated_at: T1, name: 'tarde' });
+    expect(await runSync(w.ports)).toEqual({ pulled: 1, pushed: 0 });
+    expect(w.local.goals.get('b')!.name).toBe('tarde');
+  });
+
+  it('sin filas nuevas no mueve el cursor', async () => {
+    const w = makeWorld();
+    w.writeRemote('goals', { id: 'a', updated_at: T1 });
+    await runSync(w.ports);
+    const cursor = w.cursors.goals;
+    await runSync(w.ports);
+    expect(w.cursors.goals).toBe(cursor);
   });
 
   it('no vuelve a aplicar lo que ya subió', async () => {

@@ -61,7 +61,7 @@ export async function refreshRevenueCat() {
   }
 }
 
-/** Vincula las compras a la cuenta de Supabase, para recuperarlas al cambiar de celular. */
+/** Vincula las compras a la cuenta de sonnemon-auth, para recuperarlas al cambiar de celular. */
 export async function identifyRevenueCat(userId: string | null) {
   if (!configured) return;
   try {

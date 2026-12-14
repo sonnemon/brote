@@ -11,7 +11,7 @@ import { Field } from '@/components/ui';
 import { WidePanel } from '@/components/WidePanel';
 import { CloudNotConfiguredError, sendEmailCode, verifyEmailCode } from '@/db/account';
 import { markOnboarded } from '@/db/store';
-import { isReviewEmail, isValidEmail } from '@/lib/purchases';
+import { isValidEmail } from '@/lib/purchases';
 import { strings, useStrings } from '@/i18n';
 import { colors, readable } from '@/theme/tokens';
 
@@ -42,8 +42,6 @@ function AuthScreen() {
   const [codeSent, setCodeSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // La cuenta de revisión de App Store escribe una contraseña en lugar del código.
-  const review = isReviewEmail(email);
 
   const send = async () => {
     if (!isValidEmail(email)) {
@@ -102,9 +100,7 @@ function AuthScreen() {
             </T>
             <T size={14} color={colors.textSecondary} style={styles.lead}>
               {codeSent
-                ? review
-                  ? s.auth.reviewPassword
-                  : s.auth.sent(email.trim())
+                ? s.auth.sent(email.trim())
                 : signIn
                   ? s.auth.signInExplain
                   : purchase
@@ -114,36 +110,19 @@ function AuthScreen() {
           </View>
 
           {codeSent ? (
-            review ? (
-              <Field
-                label={s.auth.password}
-                value={code}
-                onChangeText={(text) => {
-                  setCode(text);
-                  setError(null);
-                }}
-                secureTextEntry
-                textContentType="password"
-                autoComplete="current-password"
-                autoCapitalize="none"
-                autoCorrect={false}
-                autoFocus
-              />
-            ) : (
-              <Field
-                label={s.auth.code}
-                value={code}
-                onChangeText={(text) => {
-                  setCode(text);
-                  setError(null);
-                }}
-                keyboardType="number-pad"
-                textContentType="oneTimeCode"
-                autoComplete="one-time-code"
-                maxLength={8}
-                autoFocus
-              />
-            )
+            <Field
+              label={s.auth.code}
+              value={code}
+              onChangeText={(text) => {
+                setCode(text);
+                setError(null);
+              }}
+              keyboardType="number-pad"
+              textContentType="oneTimeCode"
+              autoComplete="one-time-code"
+              maxLength={8}
+              autoFocus
+            />
           ) : (
             <Field
               label={s.auth.email}
