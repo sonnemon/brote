@@ -2,20 +2,27 @@ import { useMemo, useSyncExternalStore } from 'react';
 
 import type { NewGoalInput } from '@/lib/goalDraft';
 import type { GoalUpdate } from '@/lib/goalEdit';
-import { computeProgress, currentValue } from '@/lib/progress';
+import { measureGoals } from '@/lib/nesting';
 
 import {
   getKv,
   insertGoal,
+  insertItem,
   insertLogEntry,
   selectEntries,
   selectGoals,
+  selectItems,
   setGoalArchived,
+  setGoalParent,
+  setItemDone,
   setKv,
+  setMilestoneDone,
   softDeleteGoal,
+  softDeleteItem,
   updateGoalRow,
   type Entry,
   type Goal,
+  type GoalItem,
   type NewEntryInput,
 } from './repo';
 
@@ -23,26 +30,38 @@ export type GoalView = Goal & {
   current: number;
   progress: number;
   entries: Entry[];
+  /** Ítems de una checklist; vacío en los demás tipos. */
+  items: GoalItem[];
 };
 
 type Snapshot = { goals: GoalView[] };
 
-function load(): Snapshot {
-  const entriesByGoal = new Map<string, Entry[]>();
-  for (const entry of selectEntries()) {
-    const list = entriesByGoal.get(entry.goal_id);
-    if (list) list.push(entry);
-    else entriesByGoal.set(entry.goal_id, [entry]);
+function groupByGoal<T extends { goal_id: string }>(rows: readonly T[]): Map<string, T[]> {
+  const map = new Map<string, T[]>();
+  for (const row of rows) {
+    const list = map.get(row.goal_id);
+    if (list) list.push(row);
+    else map.set(row.goal_id, [row]);
   }
+  return map;
+}
+
+function load(): Snapshot {
+  const goals = selectGoals();
+  const entriesByGoal = groupByGoal(selectEntries());
+  const itemsByGoal = groupByGoal(selectItems());
+  const measures = measureGoals(goals, entriesByGoal, itemsByGoal);
   return {
-    goals: selectGoals().map((goal) => {
-      const entries = entriesByGoal.get(goal.id) ?? [];
-      const current = currentValue(goal.start_value, entries);
+    goals: goals.map((goal) => {
+      const measure = measures.get(goal.id) ?? { current: goal.start_value, target: goal.target_value, progress: 0 };
       return {
         ...goal,
-        entries,
-        current,
-        progress: computeProgress(goal.start_value, goal.target_value, current),
+        // En una checklist el objetivo sigue a la cantidad de ítems aunque el sync aún no lo haya traído.
+        target_value: measure.target,
+        entries: entriesByGoal.get(goal.id) ?? [],
+        items: itemsByGoal.get(goal.id) ?? [],
+        current: measure.current,
+        progress: measure.progress,
       };
     }),
   };
@@ -89,6 +108,18 @@ export function useArchivedGoals(): GoalView[] {
   return useMemo(() => goals.filter((goal) => goal.archived_at), [goals]);
 }
 
+/** Metas activas que no cuelgan de otra: las que muestra Inicio. */
+export function useTopGoals(): GoalView[] {
+  const goals = useGoals();
+  return useMemo(() => goals.filter((goal) => !goal.parent_id), [goals]);
+}
+
+/** Sub-metas activas de una meta principal. */
+export function useChildGoals(parentId: string): GoalView[] {
+  const goals = useGoals();
+  return useMemo(() => goals.filter((goal) => goal.parent_id === parentId), [goals, parentId]);
+}
+
 export function useGoal(id: string): GoalView | undefined {
   return useGoals().find((goal) => goal.id === id);
 }
@@ -133,6 +164,32 @@ export function archiveGoal(goalId: string, archived: boolean) {
 
 export function deleteGoal(goalId: string) {
   softDeleteGoal(goalId);
+  refresh();
+}
+
+export function addItem(goalId: string, title: string) {
+  insertItem(goalId, title);
+  refresh();
+}
+
+export function toggleItem(goalId: string, itemId: string, done: boolean) {
+  flagCelebration(goalId, setItemDone(itemId, done));
+  refresh();
+}
+
+export function deleteItem(itemId: string) {
+  softDeleteItem(itemId);
+  refresh();
+}
+
+export function setMilestone(goalId: string, done: boolean) {
+  flagCelebration(goalId, setMilestoneDone(goalId, done));
+  refresh();
+}
+
+/** Mueve una meta dentro de una meta principal, o la deja suelta con null. */
+export function moveGoal(goalId: string, parentId: string | null) {
+  setGoalParent(goalId, parentId);
   refresh();
 }
 

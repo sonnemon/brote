@@ -1,6 +1,6 @@
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/Button';
@@ -8,9 +8,10 @@ import { GlassCard } from '@/components/GlassCard';
 import { NebulaBackground } from '@/components/NebulaBackground';
 import { Ring } from '@/components/Ring';
 import { T } from '@/components/T';
+import { Icon } from '@/components/Icon';
 import { RoundButton } from '@/components/ui';
 import { WeeklyChart } from '@/components/WeeklyChart';
-import { consumeCelebration, useGoal, type GoalView } from '@/db/store';
+import { addItem, consumeCelebration, deleteItem, setMilestone, toggleItem, useChildGoals, useGoal, type GoalView } from '@/db/store';
 import {
   formatDayMonth,
   formatHistoryDate,
@@ -51,6 +52,8 @@ export default function GoalDetailScreen() {
       </View>
     );
   }
+
+  if (goal.kind !== 'numeric') return <SimpleDetail goal={goal} />;
 
   const logButton = (
     <Button
@@ -111,9 +114,166 @@ export default function GoalDetailScreen() {
   );
 }
 
+/** Meta principal, checklist o hito: anillo y, debajo, sus sub-metas, sus ítems o el botón de hecho. */
+function SimpleDetail({ goal }: { goal: GoalView }) {
+  const insets = useSafeAreaInsets();
+  const s = useStrings();
+  const milestoneDone = isCompleted(goal.progress);
+  const ringLabel =
+    goal.kind === 'checklist'
+      ? s.detail.itemsDone(goal.current, goal.target_value)
+      : goal.kind === 'milestone'
+        ? milestoneDone
+          ? s.detail.done
+          : s.detail.pending
+        : formatPercent(goal.progress);
+  return (
+    <View style={styles.screen}>
+      <NebulaBackground variant={2} />
+      <ScrollView
+        contentContainerStyle={[styles.content, { paddingTop: insets.top + 8, paddingBottom: insets.bottom + 92 }]}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      >
+        <Header goal={goal} />
+        <View style={styles.hero}>
+          <Ring progress={goal.progress} size={196} strokeWidth={12} color={goal.color}>
+            <T size={goal.kind === 'milestone' ? 26 : 44} weight={600} tracking={-0.03} glow numberOfLines={1} adjustsFontSizeToFit>
+              {ringLabel}
+            </T>
+          </Ring>
+        </View>
+        {goal.kind === 'composite' && <SubGoals goal={goal} />}
+        {goal.kind === 'checklist' && <Checklist goal={goal} />}
+      </ScrollView>
+      {goal.kind !== 'checklist' && (
+        <View style={[styles.cta, { bottom: Math.max(insets.bottom, 16) }]} pointerEvents="box-none">
+          {goal.kind === 'composite' ? (
+            <Button
+              title={s.detail.addSubGoal}
+              icon="plus"
+              onPress={() => router.push({ pathname: '/goal/new', params: { parent: goal.id } })}
+              style={styles.ctaButton}
+            />
+          ) : (
+            <Button
+              title={milestoneDone ? s.detail.markPending : s.detail.markDone}
+              icon={milestoneDone ? undefined : 'check'}
+              onPress={() => setMilestone(goal.id, !milestoneDone)}
+              style={styles.ctaButton}
+            />
+          )}
+        </View>
+      )}
+    </View>
+  );
+}
+
+function SubGoals({ goal }: { goal: GoalView }) {
+  const s = useStrings();
+  const children = useChildGoals(goal.id);
+  return (
+    <View style={styles.history}>
+      <T size={15} weight={600}>
+        {s.detail.subGoals}
+      </T>
+      <View style={styles.historyCard}>
+        {children.length === 0 && (
+          <T size={14} color={colors.textSecondary} style={styles.historyEmpty}>
+            {s.detail.subGoalsEmpty}
+          </T>
+        )}
+        {children.map((child, i) => (
+          <Pressable
+            key={child.id}
+            accessibilityRole="button"
+            onPress={() => router.push(`/goal/${child.id}`)}
+            style={[styles.historyRow, i < children.length - 1 && styles.separator]}
+          >
+            <T size={14} numberOfLines={1} style={styles.rowTitle}>
+              {child.name}
+            </T>
+            <View style={styles.historyValues}>
+              <T size={14} weight={600} color={child.color}>
+                {formatPercent(child.progress)}
+              </T>
+              <Icon name="chevron" size={14} color={colors.textTertiary} />
+            </View>
+          </Pressable>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+function Checklist({ goal }: { goal: GoalView }) {
+  const s = useStrings();
+  // Recién creada desde Nueva meta y vacía: el campo ya queda listo para escribir el primer ítem.
+  const { fresh } = useLocalSearchParams<{ fresh?: string }>();
+  const [title, setTitle] = useState('');
+  const add = () => {
+    const text = title.trim();
+    if (!text) return;
+    addItem(goal.id, text);
+    setTitle('');
+  };
+  return (
+    <View style={styles.history}>
+      <T size={15} weight={600}>
+        {s.detail.items}
+      </T>
+      <View style={styles.historyCard}>
+        {goal.items.map((item) => {
+          const done = Boolean(item.done_at);
+          return (
+            <View key={item.id} style={[styles.historyRow, styles.separator]}>
+              <Pressable
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: done }}
+                onPress={() => toggleItem(goal.id, item.id, !done)}
+                style={styles.itemMain}
+              >
+                <View style={[styles.checkbox, done && { backgroundColor: goal.color, borderColor: goal.color }]}>
+                  {done && <Icon name="check" size={12} color={colors.onPrimary} strokeWidth={3.5} />}
+                </View>
+                <T size={14} color={done ? colors.textSecondary : colors.text} numberOfLines={2} style={styles.rowTitle}>
+                  {item.title}
+                </T>
+              </Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel={s.detail.deleteItem} hitSlop={10} onPress={() => deleteItem(item.id)}>
+                <Icon name="close" size={14} color={colors.textTertiary} />
+              </Pressable>
+            </View>
+          );
+        })}
+        <View style={styles.historyRow}>
+          <TextInput
+            value={title}
+            onChangeText={setTitle}
+            onSubmitEditing={add}
+            // Enter agrega el ítem y deja el teclado abierto para el siguiente.
+            submitBehavior="submit"
+            autoFocus={fresh === '1' && goal.items.length === 0}
+            placeholder={s.detail.addItem}
+            autoCorrect={false}
+            placeholderTextColor={colors.textTertiary}
+            keyboardAppearance="dark"
+            returnKeyType="done"
+            style={styles.itemInput}
+          />
+          <Pressable accessibilityRole="button" accessibilityLabel={s.detail.addItem} hitSlop={10} onPress={add}>
+            <Icon name="plus" size={18} color={colors.lilac} />
+          </Pressable>
+        </View>
+      </View>
+    </View>
+  );
+}
+
 function Header({ goal }: { goal: GoalView }) {
   const s = useStrings();
-  const direction = goal.direction === 'down' ? s.common.decreasingArrow : s.common.increasingArrow;
+  const arrow = goal.direction === 'down' ? s.common.decreasingArrow : s.common.increasingArrow;
+  const direction = goal.kind === 'numeric' ? `${arrow} · ` : '';
   const deadline = goal.deadline ? s.detail.until(formatDayMonth(new Date(goal.deadline))) : s.common.noDeadline;
   return (
     <View style={styles.nav}>
@@ -123,7 +283,8 @@ function Header({ goal }: { goal: GoalView }) {
           {goal.name}
         </T>
         <T size={11} color={goal.color}>
-          {direction} · {deadline}
+          {direction}
+          {deadline}
         </T>
       </View>
       <RoundButton icon="more" label={s.detail.edit} onPress={() => router.push(`/goal/${goal.id}/edit`)} />
@@ -293,5 +454,17 @@ const styles = StyleSheet.create({
   separator: { borderBottomWidth: 1, borderBottomColor: 'rgba(201,182,255,0.08)' },
   historyValues: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   cta: { position: 'absolute', left: 20, right: 20, alignItems: 'center' },
+  rowTitle: { flex: 1 },
+  itemMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  checkbox: {
+    width: 22,
+    height: 22,
+    borderRadius: 7,
+    borderWidth: 1.5,
+    borderColor: colors.borderStrong,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  itemInput: { flex: 1, color: colors.textStrong, fontSize: 15, height: 50 },
   ctaButton: readable,
 });

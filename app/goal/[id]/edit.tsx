@@ -14,9 +14,10 @@ import { T } from '@/components/T';
 import { Toggle } from '@/components/Toggle';
 import { Field } from '@/components/ui';
 import { WidePanel } from '@/components/WidePanel';
-import { archiveGoal, deleteGoal, updateGoal, useGoal, type GoalView } from '@/db/store';
+import { archiveGoal, deleteGoal, moveGoal, updateGoal, useGoal, useGoals, type GoalView } from '@/db/store';
 import { editToUpdate, nextFrequency, validateEdit, type GoalEditDraft } from '@/lib/goalEdit';
 import { resolveIconKey, suggestIcons, withCurrent } from '@/lib/goalIcons';
+import { canNest } from '@/lib/nesting';
 import { reminderFromColumns } from '@/lib/reminders';
 import { useStrings } from '@/i18n';
 import { colors, readable } from '@/theme/tokens';
@@ -67,8 +68,24 @@ function EditForm({ goal }: { goal: GoalView }) {
     update({ icon });
   };
 
+  const numeric = goal.kind === 'numeric';
+  const goals = useGoals();
+  const parent = goals.find((candidate) => candidate.id === goal.parent_id);
+
+  /** Metas principales donde puede ir esta meta (ni ella misma ni sus sub-metas). */
+  const chooseParent = () => {
+    const parentOf = (id: string) => goals.find((candidate) => candidate.id === id)?.parent_id ?? null;
+    const options = goals.filter((candidate) => candidate.kind === 'composite' && canNest(goal.id, candidate.id, parentOf));
+    Alert.alert(s.edit.moveTitle, undefined, [
+      ...options.map((option) => ({ text: option.name, onPress: () => moveGoal(goal.id, option.id) })),
+      { text: s.edit.noParent, onPress: () => moveGoal(goal.id, null) },
+      { text: s.common.cancel, style: 'cancel' as const },
+    ]);
+  };
+
   const save = () => {
-    const problem = validateEdit(draft);
+    // Las checklists, los hitos y las metas principales no tienen rango que validar.
+    const problem = numeric ? validateEdit(draft) : draft.name.trim() === '' ? s.validation.name : null;
     if (problem) {
       setError(problem);
       return;
@@ -146,6 +163,7 @@ function EditForm({ goal }: { goal: GoalView }) {
                   accessibilityLabel={s.newGoal.name}
                   value={draft.name}
                   onChangeText={(name) => update({ name })}
+                  autoCorrect={false}
                   maxLength={40}
                   returnKeyType="done"
                 />
@@ -154,42 +172,48 @@ function EditForm({ goal }: { goal: GoalView }) {
             </View>
           </View>
 
-          <View style={styles.block}>
-            <Section title={s.edit.goal}>
-              <Row
-                label={s.edit.type}
-                value={draft.direction === 'down' ? s.common.decreasingArrow : s.common.increasingArrow}
-                valueColor={colors.lilac}
-                onPress={() => update({ direction: draft.direction === 'down' ? 'up' : 'down' })}
-              />
-              <InputRow label={s.edit.unit} value={draft.unit} onChangeText={(unit) => update({ unit })} maxLength={12} />
-              <InputRow
-                label={s.edit.startValue}
-                value={draft.startText}
-                onChangeText={(startText) => update({ startText })}
-                keyboardType="decimal-pad"
-              />
-              <InputRow
-                label={s.edit.target}
-                value={draft.targetText}
-                onChangeText={(targetText) => update({ targetText })}
-                keyboardType="decimal-pad"
-              />
-              <InputRow
-                label={s.edit.currentValue}
-                value={draft.currentText}
-                onChangeText={(currentText) => update({ currentText })}
-                keyboardType="decimal-pad"
-                last
-              />
-            </Section>
-            <View style={styles.notice}>
-              <Icon name="info" size={14} color={colors.textTertiary} />
-              <T size={12} color={colors.textTertiary} style={styles.noticeText}>
-                {s.edit.notice}
-              </T>
+          {numeric && (
+            <View style={styles.block}>
+              <Section title={s.edit.goal}>
+                <Row
+                  label={s.edit.type}
+                  value={draft.direction === 'down' ? s.common.decreasingArrow : s.common.increasingArrow}
+                  valueColor={colors.lilac}
+                  onPress={() => update({ direction: draft.direction === 'down' ? 'up' : 'down' })}
+                />
+                <InputRow label={s.edit.unit} value={draft.unit} onChangeText={(unit) => update({ unit })} maxLength={12} />
+                <InputRow
+                  label={s.edit.startValue}
+                  value={draft.startText}
+                  onChangeText={(startText) => update({ startText })}
+                  keyboardType="decimal-pad"
+                />
+                <InputRow
+                  label={s.edit.target}
+                  value={draft.targetText}
+                  onChangeText={(targetText) => update({ targetText })}
+                  keyboardType="decimal-pad"
+                />
+                <InputRow
+                  label={s.edit.currentValue}
+                  value={draft.currentText}
+                  onChangeText={(currentText) => update({ currentText })}
+                  keyboardType="decimal-pad"
+                  last
+                />
+              </Section>
+              <View style={styles.notice}>
+                <Icon name="info" size={14} color={colors.textTertiary} />
+                <T size={12} color={colors.textTertiary} style={styles.noticeText}>
+                  {s.edit.notice}
+                </T>
+              </View>
             </View>
-          </View>
+          )}
+
+          <Section>
+            <Row label={s.edit.parent} value={parent?.name ?? s.edit.noParent} onPress={chooseParent} last />
+          </Section>
 
           <Section title={s.edit.tracking}>
             <Row

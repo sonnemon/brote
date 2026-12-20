@@ -1,53 +1,76 @@
 import DateTimePicker from '@react-native-community/datetimepicker';
-import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
-import { KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useEffect, useMemo, useState, type ComponentType } from 'react';
+import { KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Button } from '@/components/Button';
 import { Chip } from '@/components/Chip';
 import { ColorField } from '@/components/ColorPicker';
-import { GlassCard } from '@/components/GlassCard';
-import { Icon, type UiIconName } from '@/components/Icon';
+import { GoalIcon } from '@/components/GoalIcon';
+import { Icon } from '@/components/Icon';
 import { IconButton } from '@/components/IconPicker';
-import { Section } from '@/components/ListGroup';
+import { InputRow, Row, Section } from '@/components/ListGroup';
 import { NebulaBackground } from '@/components/NebulaBackground';
 import { ReminderRow } from '@/components/ReminderRow';
-import { Ring } from '@/components/Ring';
 import { T } from '@/components/T';
 import { Toggle } from '@/components/Toggle';
-import { Field, ProgressBar, RoundButton, Segmented, StepBars } from '@/components/ui';
+import { Sheet } from '@/components/Sheet';
+import { RoundButton } from '@/components/ui';
 import { WidePanel } from '@/components/WidePanel';
-import { createGoal } from '@/db/store';
-import { formatFullDate, formatPercent, formatSignedValue, formatValue, parseDecimal } from '@/lib/format';
-import { draftCurrent, draftToInput, validateFrom, validateWhat, type GoalDraft } from '@/lib/goalDraft';
-import { DEFAULT_ICON, suggestIcons, withCurrent } from '@/lib/goalIcons';
-import { computeProgress, suggestedPace, weeksUntil, type Direction, type Frequency } from '@/lib/progress';
+import { refreshGoalTemplates, useGoalTemplates } from '@/db/goalTemplates';
+import { createGoal, useGoal } from '@/db/store';
+import { draftToInput, kindPatch, presetPatch, validateDraft, type GoalDraft } from '@/lib/goalDraft';
+import { DEFAULT_ICON, resolveIconKey, suggestIcons, withCurrent } from '@/lib/goalIcons';
+import { templateToDraft, type GoalTemplateDef } from '@/lib/goalTemplates';
+import type { GoalKind } from '@/lib/nesting';
+import type { Frequency } from '@/lib/progress';
 import { useStrings } from '@/i18n';
-import { colors, readable } from '@/theme/tokens';
+import { alpha, colors, fonts, readable } from '@/theme/tokens';
 
-/** Unidades rápidas; páginas y horas se muestran (y se guardan) en el idioma activo. */
-const unitsFor = (s: { units: { pages: string; hours: string } }) => ['kg', 'km', 'S/', s.units.pages, s.units.hours, '%'];
-const PRESETS = [0, 0.25, 0.5, 0.75];
-const FREQUENCY_VALUES: Frequency[] = ['daily', 'weekly', 'free'];
 const DEFAULT_WEEKS = 12;
+const KINDS: GoalKind[] = ['numeric', 'checklist', 'milestone', 'composite'];
+const FREQUENCIES: Frequency[] = ['daily', 'weekly', 'free'];
+/** Color de cada plantilla en la lista, por cómo se mide: ayuda a reconocerlas de un vistazo. */
+const KIND_COLORS: Record<GoalKind, string> = {
+  numeric: colors.mint,
+  checklist: colors.cyan,
+  milestone: colors.amber,
+  composite: colors.pink,
+};
 
 type Patch = (patch: Partial<GoalDraft>) => void;
+type RowsProps = { draft: GoalDraft; update: Patch };
 
-function initialDraft(): GoalDraft {
+/**
+ * Lo que cada tipo de meta aporta a Configurar: sus filas en "Cómo se mide" (ninguna si se llena por dentro) y si
+ * lleva frecuencia y recordatorio. Lo demás (lista, nombre, lo opcional, abrir el editor al crear) es igual para
+ * todos: un tipo nuevo solo se agrega aquí, con su editor en el detalle y su cálculo de avance en nesting.
+ */
+const KIND_CONFIG: Record<GoalKind, { icon: string; Rows: ComponentType<RowsProps> | null; tracks: boolean }> = {
+  numeric: { icon: 'trending-up', Rows: NumericRows, tracks: true },
+  checklist: { icon: 'circle-check', Rows: null, tracks: true },
+  milestone: { icon: 'flag', Rows: null, tracks: true },
+  composite: { icon: 'sparkles', Rows: null, tracks: false },
+};
+
+function initialDraft(parentId: string | null): GoalDraft {
   return {
-    name: '',
+    kind: 'numeric',
+    template: null,
     direction: 'up',
-    unit: 'kg',
+    unit: '',
+    startText: '0',
+    targetText: '',
+    parentId,
+    itemsText: '',
+    name: '',
     color: colors.lilac,
     icon: DEFAULT_ICON,
     iconAuto: true,
-    startText: '0',
-    targetText: '',
     hasProgress: false,
     presetFraction: null,
     currentText: '',
-    hasDeadline: true,
+    hasDeadline: false,
     deadline: new Date(Date.now() + DEFAULT_WEEKS * 7 * 86_400_000),
     frequency: 'weekly',
     reminder: null,
@@ -57,9 +80,13 @@ function initialDraft(): GoalDraft {
 function NewGoalScreen() {
   const insets = useSafeAreaInsets();
   const s = useStrings();
-  const [step, setStep] = useState(1);
-  const [draft, setDraft] = useState(initialDraft);
+  const { parent } = useLocalSearchParams<{ parent?: string }>();
+  const parentGoal = useGoal(parent ?? '');
+  const [step, setStep] = useState<'list' | 'config'>('list');
+  const [query, setQuery] = useState('');
+  const [draft, setDraft] = useState(() => initialDraft(parent ?? null));
   const [showError, setShowError] = useState(false);
+
   const update: Patch = (patch) => {
     setDraft((prev) => {
       const next = { ...prev, ...patch };
@@ -70,469 +97,379 @@ function NewGoalScreen() {
     setShowError(false);
   };
 
-  const error = step === 1 ? validateWhat(draft) : step === 2 ? validateFrom(draft) : null;
+  const error = validateDraft(draft);
+
+  const chooseTemplate = (template: GoalTemplateDef) => {
+    const patch = templateToDraft(template, query);
+    if (patch.icon) patch.icon = resolveIconKey(patch.icon);
+    update({ ...initialDraft(parent ?? null), ...patch });
+    setStep('config');
+  };
+
+  const chooseCustom = () => {
+    update({ ...initialDraft(parent ?? null), ...presetPatch('scratch'), unit: '', name: query.trim() });
+    setStep('config');
+  };
 
   const goBack = () => {
     setShowError(false);
-    if (step === 1) router.back();
-    else setStep(step - 1);
+    if (step === 'list') router.back();
+    else setStep('list');
   };
 
-  const next = () => {
+  // Regla de siempre: Crear abre el editor de la meta nueva. Si es una sub-meta, volver lleva a su meta principal.
+  const create = () => {
     if (error) {
       setShowError(true);
-    } else if (step < 3) {
-      setStep(step + 1);
-    } else {
-      router.replace(`/goal/${createGoal(draftToInput(draft))}`);
+      return;
     }
+    const id = createGoal(draftToInput(draft));
+    router.replace({ pathname: '/goal/[id]', params: { id, fresh: '1' } });
   };
 
   return (
     <View style={styles.screen}>
       <NebulaBackground variant={1} dim />
       <KeyboardAvoidingView behavior="padding" style={styles.flex}>
-        <View style={[styles.top, { paddingTop: insets.top + 8 }]}>
-          <View style={styles.nav}>
-            <RoundButton icon={step === 1 ? 'close' : 'back'} label={step === 1 ? s.common.close : s.common.back} onPress={goBack} />
+        <View style={[styles.nav, { paddingTop: insets.top + 8 }]}>
+          <RoundButton icon={step === 'list' ? 'close' : 'back'} label={step === 'list' ? s.common.close : s.common.back} onPress={goBack} />
+          <View style={styles.navTitle}>
             <T size={16} weight={600}>
-              {s.newGoal.title}
+              {step === 'list' ? s.newGoal.title : s.newGoal.configTitle}
             </T>
-            <T size={13} color={colors.textSecondary} style={styles.counter}>
-              {step} / 3
-            </T>
+            {parentGoal && (
+              <T size={11} color={parentGoal.color} numberOfLines={1}>
+                {s.newGoal.subGoalOf(parentGoal.name)}
+              </T>
+            )}
           </View>
-          <StepBars step={step} total={3} />
+          {step === 'config' ? (
+            <Pressable accessibilityRole="button" onPress={create} style={({ pressed }) => [styles.createButton, pressed && styles.pressed]}>
+              <T size={15} weight={600} color={colors.onPrimary}>
+                {s.newGoal.createShort}
+              </T>
+            </Pressable>
+          ) : (
+            <View style={styles.navSpacer} />
+          )}
         </View>
 
         <ScrollView
           style={styles.flex}
-          contentContainerStyle={styles.content}
+          contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + (step === 'list' ? 96 : 32) }]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          {step === 1 && <StepWhat draft={draft} update={update} />}
-          {step === 2 && <StepFrom draft={draft} update={update} />}
-          {step === 3 && <StepWhen draft={draft} update={update} />}
-          {showError && error && (
-            <T size={13} color={colors.danger} accessibilityLiveRegion="polite">
-              {error}
-            </T>
+          {step === 'list' ? (
+            <TemplateList query={query} onQuery={setQuery} onTemplate={chooseTemplate} onCustom={chooseCustom} />
+          ) : (
+            <Config draft={draft} update={update} parentName={parentGoal?.name ?? null} error={showError ? error : null} />
           )}
         </ScrollView>
 
-        <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 16) }]}>
-          <Button title={step === 3 ? s.newGoal.create : s.newGoal.continue} onPress={next} />
-        </View>
+        {step === 'list' && (
+          <View style={[styles.floating, { bottom: Math.max(insets.bottom, 16) }]} pointerEvents="box-none">
+            <Pressable accessibilityRole="button" onPress={chooseCustom} style={({ pressed }) => [styles.customButton, pressed && styles.pressed]}>
+              <Icon name="plus" size={18} color={colors.onPrimary} strokeWidth={2.6} />
+              <T size={15} weight={600} color={colors.onPrimary}>
+                {s.newGoal.custom}
+              </T>
+            </Pressable>
+          </View>
+        )}
       </KeyboardAvoidingView>
     </View>
   );
 }
 
-function Title({ children }: { children: string }) {
-  return (
-    <T size={28} weight={600} tracking={-0.02} color={colors.textStrong}>
-      {children}
-    </T>
-  );
-}
-
-function Label({ children }: { children: string }) {
-  return (
-    <T size={13} color={colors.textSecondary}>
-      {children}
-    </T>
-  );
-}
-
-function StepWhat({ draft, update }: { draft: GoalDraft; update: Patch }) {
+/** Paso 1: escribir el nombre o elegir una meta lista. */
+function TemplateList({
+  query,
+  onQuery,
+  onTemplate,
+  onCustom,
+}: {
+  query: string;
+  onQuery: (query: string) => void;
+  onTemplate: (template: GoalTemplateDef) => void;
+  onCustom: () => void;
+}) {
   const s = useStrings();
-  const UNITS = unitsFor(s);
-  const [customUnit, setCustomUnit] = useState(() => !UNITS.includes(draft.unit));
-  const suggestions = useMemo(() => withCurrent(suggestIcons(draft.name), draft.icon), [draft.name, draft.icon]);
-  const pickIcon = (icon: string) => update({ icon, iconAuto: false });
+  const catalog = useGoalTemplates();
+  // Pide la lista nueva en segundo plano; mientras tanto se ve la guardada o la que trae la app.
+  useEffect(() => {
+    void refreshGoalTemplates();
+  }, []);
+  const [picked, setPicked] = useState<string | null>(null);
+  // Si la categoría elegida desaparece al llegar una lista nueva, se vuelve a la primera.
+  const category = catalog.categories.find((item) => item.id === picked)?.id ?? catalog.categories[0]?.id;
+  const typed = query.trim();
+  const templates = catalog.templates.filter((template) => category !== undefined && template.categories.includes(category));
 
   return (
     <>
-      <Title>{s.newGoal.whatTitle}</Title>
-      <View style={styles.group}>
-        <Label>{s.newGoal.name}</Label>
-        <View style={styles.nameRow}>
-          <View style={styles.flex}>
-            <Field
-              accessibilityLabel={s.newGoal.name}
-              value={draft.name}
-              onChangeText={(name) => update({ name })}
-              placeholder={s.newGoal.namePlaceholder}
-              returnKeyType="done"
-              maxLength={40}
-            />
-          </View>
-          <IconButton value={draft.icon} color={draft.color} suggestions={suggestions} onChange={pickIcon} />
-        </View>
+      <View style={styles.search}>
+        <Icon name="sprout" size={16} color={colors.textTertiary} />
+        <TextInput
+          value={query}
+          onChangeText={onQuery}
+          onSubmitEditing={() => typed && onCustom()}
+          placeholder={s.newGoal.searchPlaceholder}
+          placeholderTextColor={colors.textTertiary}
+          accessibilityLabel={s.newGoal.nameLabel}
+          keyboardAppearance="dark"
+          selectionColor={colors.lilac}
+          returnKeyType="next"
+          maxLength={40}
+          style={styles.searchInput}
+        />
       </View>
 
-      <View style={styles.group}>
-        <Label>{s.newGoal.type}</Label>
-        <View style={styles.row}>
-          <DirectionCard
-            direction="up"
-            selected={draft.direction === 'up'}
-            title={s.common.increasing}
-            description={s.newGoal.upDescription}
-            icon="trendUp"
-            color={colors.pink}
-            onPress={() => update({ direction: 'up' })}
-          />
-          <DirectionCard
-            direction="down"
-            selected={draft.direction === 'down'}
-            title={s.common.decreasing}
-            description={s.newGoal.downDescription}
-            icon="trendDown"
-            color={colors.lilac}
-            onPress={() => update({ direction: 'down' })}
-          />
-        </View>
-      </View>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips} keyboardShouldPersistTaps="handled">
+        {catalog.categories.map((item) => (
+          <Chip key={item.id} label={item.title} selected={category === item.id} onPress={() => setPicked(item.id)} />
+        ))}
+      </ScrollView>
 
-      <View style={styles.group}>
-        <Label>{s.newGoal.unit}</Label>
-        <View style={styles.wrap}>
-          {UNITS.map((unit) => (
-            <Chip
-              key={unit}
-              label={unit}
-              selected={!customUnit && draft.unit === unit}
-              onPress={() => {
-                setCustomUnit(false);
-                update({ unit });
-              }}
-            />
-          ))}
-          <Chip
-            label={s.units.other}
-            dashed
-            selected={customUnit}
-            onPress={() => {
-              setCustomUnit(true);
-              update({ unit: '' });
-            }}
-          />
-        </View>
-        {customUnit && (
-          <Field value={draft.unit} onChangeText={(unit) => update({ unit })} placeholder={s.units.otherPlaceholder} maxLength={12} autoFocus />
+      <Section>
+        {typed !== '' && (
+          <TemplateRow icon={suggestIcons(typed)[0]} color={colors.lilac} title={s.newGoal.createNamed(typed)} hint={s.newGoal.createNamedHint} onPress={onCustom} />
         )}
-      </View>
-
-      <View style={styles.group}>
-        <Label>{s.newGoal.color}</Label>
-        <ColorField value={draft.color} icon={draft.icon} onChange={(color) => update({ color })} />
-      </View>
+        {templates.map((template, i) => (
+          <TemplateRow
+            key={template.id}
+            icon={template.icon ? resolveIconKey(template.icon) : suggestIcons(template.title)[0]}
+            color={KIND_COLORS[template.kind]}
+            title={template.title}
+            hint={template.hint}
+            onPress={() => onTemplate(template)}
+            last={i === templates.length - 1}
+          />
+        ))}
+      </Section>
     </>
   );
 }
 
-type DirectionCardProps = {
-  direction: Direction;
-  selected: boolean;
-  title: string;
-  description: string;
-  icon: UiIconName;
-  color: string;
-  onPress: () => void;
-};
-
-function DirectionCard({ selected, title, description, icon, color, onPress }: DirectionCardProps) {
+function TemplateRow({ icon, color, title, hint, onPress, last }: { icon: string; color: string; title: string; hint: string; onPress: () => void; last?: boolean }) {
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ selected }}
-      onPress={onPress}
-      style={[styles.directionCard, selected && styles.directionSelected]}
-    >
-      <View style={styles.directionTop}>
-        <Icon name={icon} color={color} strokeWidth={2.2} />
-        {selected && (
-          <View style={styles.check}>
-            <Icon name="check" size={12} color={colors.onPrimary} strokeWidth={3.5} />
-          </View>
-        )}
+    <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [styles.templateRow, !last && styles.separator, pressed && styles.rowPressed]}>
+      <View style={[styles.templateIcon, { backgroundColor: alpha(color, 0.16) }]}>
+        <GoalIcon name={icon} size={18} color={color} />
       </View>
-      <View style={styles.directionText}>
-        <T size={16} weight={600}>
+      <View style={styles.flex}>
+        <T size={15} numberOfLines={1}>
           {title}
         </T>
-        <T size={12} color={selected ? colors.lilacSoft : colors.textSecondary} style={styles.directionDescription}>
-          {description}
+        <T size={12} color={colors.textSecondary} numberOfLines={1}>
+          {hint}
         </T>
       </View>
+      <Icon name="plus" size={18} color={colors.lilac} />
     </Pressable>
   );
 }
 
-function StepFrom({ draft, update }: { draft: GoalDraft; update: Patch }) {
-  const start = parseDecimal(draft.startText);
-  const target = parseDecimal(draft.targetText);
-  const current = draftCurrent(draft);
-  const complete = Number.isFinite(start) && Number.isFinite(target) && Number.isFinite(current);
-  const progress = complete ? computeProgress(start, target, current) : 0;
-  const unit = draft.unit;
+/** Paso 2: una sola pantalla, igual para todos los tipos. Solo cambian las filas de "Cómo se mide". */
+function Config({ draft, update, parentName, error }: RowsProps & { parentName: string | null; error: string | null }) {
   const s = useStrings();
+  const now = new Date();
+  const { Rows, tracks } = KIND_CONFIG[draft.kind];
+  const suggestions = useMemo(() => withCurrent(suggestIcons(draft.name), draft.icon), [draft.name, draft.icon]);
+  const [picking, setPicking] = useState(false);
+  const nextFrequency = FREQUENCIES[(FREQUENCIES.indexOf(draft.frequency) + 1) % FREQUENCIES.length];
 
   return (
     <>
-      <View style={styles.titleGroup}>
-        <Title>{s.newGoal.fromTitle}</Title>
-        <T size={14} color={colors.textSecondary} style={styles.lead}>
-          {s.newGoal.fromLead}
+      <View style={styles.hero}>
+        <IconButton value={draft.icon} color={draft.color} suggestions={suggestions} onChange={(icon) => update({ icon, iconAuto: false })} size={56} />
+        <TextInput
+          value={draft.name}
+          onChangeText={(name) => update({ name })}
+          placeholder={s.newGoal.namePlaceholder}
+          placeholderTextColor={colors.textTertiary}
+          accessibilityLabel={s.newGoal.nameLabel}
+          keyboardAppearance="dark"
+          selectionColor={colors.lilac}
+          autoFocus={draft.name === ''}
+          maxLength={40}
+          style={styles.nameInput}
+        />
+      </View>
+      {error && (
+        <T size={13} color={colors.danger} accessibilityLiveRegion="polite">
+          {error}
+        </T>
+      )}
+
+      <View style={styles.block}>
+        <T size={12} tracking={0.12} color={colors.textTertiary} style={styles.blockTitle}>
+          {s.newGoal.measureSection.toUpperCase()}
+        </T>
+        <Section>
+          <Row
+            label={s.newGoal.measure}
+            value={s.newGoal.kinds[draft.kind]}
+            valueColor={colors.lilac}
+            right={<Icon name="chevron" size={14} color={colors.textTertiary} />}
+            onPress={() => setPicking(true)}
+            last={!Rows}
+          />
+          {Rows && <Rows draft={draft} update={update} />}
+        </Section>
+        <T size={12} color={colors.textTertiary} style={styles.blockTitle}>
+          {s.newGoal.kindHints[draft.kind]}
         </T>
       </View>
 
-      <View style={styles.row}>
-        <View style={styles.flex}>
-          <Field
-            label={s.newGoal.startValue}
-            value={draft.startText}
-            onChangeText={(startText) => update({ startText })}
-            keyboardType="decimal-pad"
-            suffix={unit}
-          />
-        </View>
-        <View style={styles.flex}>
-          <Field
-            label={s.newGoal.target}
-            value={draft.targetText}
-            onChangeText={(targetText) => update({ targetText })}
-            keyboardType="decimal-pad"
-            suffix={unit}
-          />
-        </View>
-      </View>
-
-      <View style={styles.settingRow}>
-        <View style={styles.settingText}>
-          <T size={15} weight={600}>
-            {s.newGoal.hasProgress}
-          </T>
-          <T size={12} color={colors.textSecondary}>
-            {s.newGoal.hasProgressHint}
-          </T>
-        </View>
-        <Toggle
-          label={s.newGoal.hasProgress}
-          value={draft.hasProgress}
-          onChange={(hasProgress) =>
-            update({ hasProgress, presetFraction: hasProgress ? 0.25 : null, currentText: '' })
-          }
-        />
-      </View>
-
-      {draft.hasProgress && (
-        <>
-          <View style={styles.group}>
-            <Label>{s.newGoal.howMuch}</Label>
-            <View style={styles.row8}>
-              {PRESETS.map((fraction) => (
-                <Chip
-                  key={fraction}
-                  label={formatPercent(fraction)}
-                  selected={draft.presetFraction === fraction}
-                  onPress={() => update({ presetFraction: fraction, currentText: '' })}
-                  style={styles.preset}
-                />
-              ))}
-            </View>
-          </View>
-          <Field
-            label={s.newGoal.currentValue}
-            value={draft.presetFraction !== null ? (Number.isFinite(current) ? String(current) : '') : draft.currentText}
-            onChangeText={(currentText) => update({ currentText, presetFraction: null })}
-            keyboardType="decimal-pad"
-            suffix={unit}
-          />
-        </>
-      )}
-
-      <GlassCard radius={22} style={styles.previewCard}>
-        <View style={styles.previewHead}>
-          <T size={13} color={colors.textSecondary}>
-            {s.newGoal.previewTitle}
-          </T>
-          <T size={22} weight={600} color={colors.textStrong} glow>
-            {formatPercent(progress)}
-          </T>
-        </View>
-        <View style={styles.barRow}>
-          <ProgressBar progress={progress} />
-        </View>
-        {complete && (
-          <View style={styles.previewLabels}>
-            <T size={12} color={colors.textTertiary}>
-              {s.newGoal.previewStart} {formatValue(start, unit)}
-            </T>
-            <T size={12} color={colors.lilacSoft}>
-              {s.newGoal.previewToday} {formatValue(current, unit)}
-            </T>
-            <T size={12} color={colors.textTertiary}>
-              {s.newGoal.previewGoal} {formatValue(target, unit)}
-            </T>
-          </View>
-        )}
-      </GlassCard>
-    </>
-  );
-}
-
-function StepWhen({ draft, update }: { draft: GoalDraft; update: Patch }) {
-  const now = new Date();
-  const start = parseDecimal(draft.startText);
-  const target = parseDecimal(draft.targetText);
-  const current = draftCurrent(draft);
-  const progress = computeProgress(start, target, current);
-  const pace = suggestedPace(target, current, draft.hasDeadline ? draft.deadline : null, now);
-  const weeks = Math.round(weeksUntil(draft.deadline, now));
-  const s = useStrings();
-  const frequencies = FREQUENCY_VALUES.map((value) => ({ value, label: s.frequency[value] }));
-
-  return (
-    <>
-      <Title>{s.newGoal.whenTitle}</Title>
-
-      <View style={styles.groupCard}>
-        <View style={[styles.cardRow, styles.separator]}>
-          <T size={15} weight={600}>
-            {s.newGoal.deadline}
-          </T>
-          <Toggle label={s.newGoal.deadline} value={draft.hasDeadline} onChange={(hasDeadline) => update({ hasDeadline })} />
-        </View>
+      <Section title={s.newGoal.optional.toUpperCase()}>
+        <Row label={s.newGoal.deadline} right={<Toggle label={s.newGoal.deadline} value={draft.hasDeadline} onChange={(hasDeadline) => update({ hasDeadline })} />} />
         {draft.hasDeadline && (
-          <View style={styles.cardRow}>
-            <DateTimePicker
-              value={draft.deadline}
-              mode="date"
-              display="compact"
-              themeVariant="dark"
-              accentColor={colors.lilac}
-              locale={s.locale}
-              minimumDate={new Date(now.getTime() + 86_400_000)}
-              onValueChange={(_, deadline) => update({ deadline })}
-            />
-            <T size={13} color={colors.textTertiary}>
-              {s.common.weeks(weeks)}
-            </T>
-          </View>
+          <Row
+            label={s.edit.until}
+            right={
+              <DateTimePicker
+                value={draft.deadline}
+                mode="date"
+                display="compact"
+                themeVariant="dark"
+                accentColor={colors.lilac}
+                locale={s.locale}
+                minimumDate={new Date(now.getTime() + 86_400_000)}
+                onValueChange={(_, deadline) => update({ deadline })}
+              />
+            }
+          />
         )}
-      </View>
-
-      <View style={styles.group}>
-        <Label>{s.newGoal.frequency}</Label>
-        <Segmented options={frequencies} value={draft.frequency} onChange={(frequency) => update({ frequency })} />
-      </View>
-
-      <Section>
-        <ReminderRow
-          value={draft.reminder}
-          frequency={draft.frequency}
-          onChange={(reminder) => update({ reminder })}
+        {tracks && <Row label={s.edit.frequency} value={s.frequency[draft.frequency]} onPress={() => update({ frequency: nextFrequency })} />}
+        {tracks && <ReminderRow value={draft.reminder} frequency={draft.frequency} onChange={(reminder) => update({ reminder })} />}
+        {parentName && <Row label={s.newGoal.parent} value={parentName} valueColor={colors.lilac} />}
+        <Row
+          label={s.newGoal.color}
           last
+          right={<ColorField value={draft.color} icon={draft.icon} onChange={(color) => update({ color })} swatch={22} gap={10} />}
         />
       </Section>
 
-      <GlassCard style={styles.summary}>
-        <View style={styles.summaryHead}>
-          <View style={styles.settingText}>
-            <T size={12} tracking={0.12} color={colors.textTertiary}>
-              {s.newGoal.summary}
-            </T>
-            <T size={18} weight={600} numberOfLines={1}>
-              {draft.name}
-            </T>
-          </View>
-          <Ring progress={progress} size={52} strokeWidth={5} color={draft.color}>
-            <T size={12} weight={600}>
-              {formatPercent(progress)}
-            </T>
-          </Ring>
-        </View>
-        <SummaryRow label={s.newGoal.direction} value={draft.direction === 'down' ? s.common.decreasingArrow : s.common.increasingArrow} color={colors.lilac} />
-        <SummaryRow label={s.newGoal.range} value={`${formatValue(start, draft.unit)} → ${formatValue(target, draft.unit)}`} />
-        <SummaryRow label={s.newGoal.startsAt} value={formatValue(current, draft.unit)} />
-        {pace !== null && (
-          <SummaryRow label={s.newGoal.pace} value={`${formatSignedValue(pace, draft.unit)} ${s.newGoal.perWeek}`} color={colors.cyan} />
-        )}
-        {draft.hasDeadline && <SummaryRow label={s.newGoal.deadline} value={formatFullDate(draft.deadline)} />}
-      </GlassCard>
+      <KindSheet
+        visible={picking}
+        value={draft.kind}
+        onClose={() => setPicking(false)}
+        onChange={(kind) => {
+          if (kind !== draft.kind) update(kindPatch(kind, draft));
+          setPicking(false);
+        }}
+      />
     </>
   );
 }
 
-function SummaryRow({ label, value, color = colors.text }: { label: string; value: string; color?: string }) {
+/** Lista de tipos de meta: vertical, para que quepan todos los que se agreguen. */
+function KindSheet({ visible, value, onClose, onChange }: { visible: boolean; value: GoalKind; onClose: () => void; onChange: (kind: GoalKind) => void }) {
+  const s = useStrings();
   return (
-    <View style={styles.summaryRow}>
-      <T size={14} color={colors.textSecondary}>
-        {label}
-      </T>
-      <T size={14} color={color}>
-        {value}
-      </T>
-    </View>
+    <Sheet visible={visible} title={s.newGoal.measure} onClose={onClose}>
+      <ScrollView contentContainerStyle={styles.sheetContent}>
+        <Section>
+          {KINDS.map((kind, i) => {
+            const selected = kind === value;
+            return (
+              <Pressable
+                key={kind}
+                accessibilityRole="radio"
+                accessibilityState={{ selected }}
+                onPress={() => onChange(kind)}
+                style={({ pressed }) => [styles.templateRow, i < KINDS.length - 1 && styles.separator, pressed && styles.rowPressed]}
+              >
+                <View style={[styles.templateIcon, { backgroundColor: alpha(KIND_COLORS[kind], 0.16) }]}>
+                  <GoalIcon name={KIND_CONFIG[kind].icon} size={18} color={KIND_COLORS[kind]} />
+                </View>
+                <View style={styles.flex}>
+                  <T size={15} weight={selected ? 600 : 400}>
+                    {s.newGoal.kinds[kind]}
+                  </T>
+                  <T size={12} color={colors.textSecondary}>
+                    {s.newGoal.kindHints[kind]}
+                  </T>
+                </View>
+                {selected && <Icon name="check" size={18} color={colors.lilac} strokeWidth={2.6} />}
+              </Pressable>
+            );
+          })}
+        </Section>
+      </ScrollView>
+    </Sheet>
+  );
+}
+
+/** Filas de una meta numérica: dirección, unidad, rango y lo que ya llevas. */
+function NumericRows({ draft, update }: RowsProps) {
+  const s = useStrings();
+  const decimal = { keyboardType: 'decimal-pad' as const, returnKeyType: 'done' as const };
+  return (
+    <>
+      <Row
+        label={s.newGoal.direction}
+        value={draft.direction === 'down' ? s.common.decreasingArrow : s.common.increasingArrow}
+        valueColor={colors.lilac}
+        onPress={() => update({ direction: draft.direction === 'down' ? 'up' : 'down' })}
+      />
+      <InputRow label={s.newGoal.unit} value={draft.unit} onChangeText={(unit) => update({ unit })} placeholder="kg, km, S/" maxLength={12} />
+      <InputRow label={s.newGoal.startValue} value={draft.startText} onChangeText={(startText) => update({ startText })} placeholder="0" {...decimal} />
+      <InputRow label={s.newGoal.target} value={draft.targetText} onChangeText={(targetText) => update({ targetText })} placeholder="0" {...decimal} />
+      <InputRow
+        label={s.newGoal.alreadyHave}
+        value={draft.currentText}
+        onChangeText={(currentText) => update({ currentText, hasProgress: currentText.trim() !== '', presetFraction: null })}
+        placeholder={draft.startText || '0'}
+        last
+        {...decimal}
+      />
+    </>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   flex: { flex: 1 },
-  top: { ...readable, paddingHorizontal: 20, gap: 14 },
-  nav: { height: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  counter: { width: 44, textAlign: 'right' },
-  content: { ...readable, padding: 20, gap: 20 },
-  footer: { ...readable, paddingHorizontal: 20, paddingTop: 8 },
-  titleGroup: { gap: 6 },
-  lead: { lineHeight: 20 },
-  group: { gap: 8 },
-  row: { flexDirection: 'row', gap: 12 },
-  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  row8: { flexDirection: 'row', gap: 8 },
-  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  directionCard: {
-    flex: 1,
-    height: 124,
-    padding: 14,
-    borderRadius: 22,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: 'rgba(20,17,42,0.65)',
-    justifyContent: 'space-between',
-  },
-  directionSelected: { borderWidth: 1.5, borderColor: colors.lilac, backgroundColor: 'rgba(201,182,255,0.14)' },
-  directionTop: { flexDirection: 'row', justifyContent: 'space-between' },
-  directionText: { gap: 3 },
-  directionDescription: { lineHeight: 16 },
-  check: { width: 20, height: 20, borderRadius: 10, backgroundColor: colors.lilac, alignItems: 'center', justifyContent: 'center' },
-  settingRow: {
-    padding: 14,
+  nav: { ...readable, paddingHorizontal: 20, paddingBottom: 8, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  navTitle: { flex: 1, alignItems: 'center' },
+  navSpacer: { width: 72 },
+  createButton: { width: 72, height: 40, borderRadius: 20, backgroundColor: colors.lilac, alignItems: 'center', justifyContent: 'center' },
+  pressed: { opacity: 0.7 },
+  content: { ...readable, paddingHorizontal: 20, paddingTop: 8, gap: 16 },
+  search: {
+    height: 48,
+    borderRadius: 24,
     paddingHorizontal: 16,
-    borderRadius: 20,
+    backgroundColor: 'rgba(20,17,42,0.72)',
     borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
+    borderColor: 'rgba(201,182,255,0.14)',
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: 10,
   },
-  settingText: { flex: 1, gap: 2 },
-  preset: { flex: 1, paddingHorizontal: 0 },
-  previewCard: { padding: 16, gap: 12 },
-  previewHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  barRow: { flexDirection: 'row' },
-  previewLabels: { flexDirection: 'row', justifyContent: 'space-between' },
-  groupCard: { borderRadius: 20, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
-  cardRow: { minHeight: 56, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  separator: { borderBottomWidth: 1, borderBottomColor: 'rgba(201,182,255,0.1)' },
-  summary: { paddingVertical: 16, paddingHorizontal: 18, gap: 10 },
-  summaryHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12 },
-  summaryRow: { flexDirection: 'row', justifyContent: 'space-between' },
+  searchInput: { flex: 1, height: 48, padding: 0, color: colors.text, fontFamily: fonts[400], fontSize: 15 },
+  chips: { gap: 8 },
+  templateRow: { minHeight: 58, paddingHorizontal: 14, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  templateIcon: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  separator: { borderBottomWidth: 1, borderBottomColor: 'rgba(201,182,255,0.08)' },
+  rowPressed: { backgroundColor: 'rgba(201,182,255,0.08)' },
+  floating: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
+  customButton: {
+    height: 48,
+    paddingHorizontal: 22,
+    borderRadius: 24,
+    backgroundColor: colors.lilac,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  hero: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  nameInput: { flex: 1, minHeight: 48, padding: 0, color: colors.textStrong, fontFamily: fonts[600], fontSize: 22 },
+  block: { gap: 8 },
+  blockTitle: { paddingLeft: 4 },
+  sheetContent: { ...readable, paddingHorizontal: 20, paddingTop: 8, paddingBottom: 40 },
 });
 
 /** En iPad se muestra como tarjeta centrada; en iPhone, a pantalla completa como siempre. */

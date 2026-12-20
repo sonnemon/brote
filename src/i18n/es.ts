@@ -31,16 +31,25 @@ export const es = {
 
   greeting: { morning: 'Buenos días', afternoon: 'Buenas tardes', evening: 'Buenas noches' },
 
-  tabs: { home: 'Inicio', settings: 'Ajustes', newGoal: 'Nueva meta' },
+  tabs: { home: 'Inicio', constellation: 'Constelación', settings: 'Ajustes', newGoal: 'Nueva meta' },
 
   home: {
+    mainGoal: 'Meta principal',
     title: 'Tus metas',
-    settings: 'Ajustes',
     active: (n: number) => `${n} ${n === 1 ? 'activa' : 'activas'}`,
     streak: (n: number) => `${n} ${n === 1 ? 'día' : 'días'} de racha`,
     emptyTitle: 'Aún no tienes metas',
     emptyText: 'Crea tu primera meta y mira cómo se llena tu anillo.',
     createFirst: 'Crear mi primera meta',
+  },
+
+  constellation: {
+    you: 'Tú',
+    backHome: 'Volver a Inicio',
+    landscape: 'Horizontal',
+    zoomIn: 'Acercar',
+    zoomOut: 'Alejar',
+    empty: 'Tus metas aparecerán aquí como estrellas.',
   },
 
   onboarding: {
@@ -57,7 +66,7 @@ export const es = {
     signIn: 'Inicia sesión',
   },
 
-  units: { pages: 'páginas', hours: 'horas', other: 'Otra…', otherPlaceholder: 'Ej. pasos' },
+  units: { pages: 'páginas', hours: 'horas', other: 'Otra…', otherPlaceholder: 'Ej. pasos', topics: 'temas', items: 'ítems', milestone: 'hito' },
 
   newGoal: {
     title: 'Nueva meta',
@@ -92,6 +101,39 @@ export const es = {
     perWeek: '/ semana',
     continue: 'Continuar',
     create: 'Crear meta',
+    kindTitle: '¿Qué tipo de meta?',
+    subGoalOf: (name: string) => `Sub-meta de ${name}`,
+    presets: {
+      scratch: { title: 'Desde cero', description: 'Un número que sube o baja' },
+      book: { title: 'Libro', description: 'Páginas leídas de un total' },
+      coursePercent: { title: 'Curso (%)', description: 'Porcentaje de avance del curso' },
+      courseTopics: { title: 'Curso (temas)', description: 'Temas del curso para marcar' },
+      exam: { title: 'Examen', description: 'Rendido o pendiente' },
+      requirement: { title: 'Requisito', description: 'Algo que se cumple o no' },
+      checklist: { title: 'Checklist', description: 'Una lista de pasos para marcar' },
+      composite: { title: 'Meta principal', description: 'Agrupa sub-metas y suma su avance' },
+    },
+    itemsLabel: 'Ítems (uno por línea)',
+    itemsPlaceholder: 'Tema 1\nTema 2',
+    configTitle: 'Configurar',
+    createShort: 'Crear',
+    searchPlaceholder: 'Escribe tu meta…',
+    createNamed: (name: string) => `Crear «${name}»`,
+    createNamedHint: 'Meta personalizada',
+    custom: 'Meta personalizada',
+    measure: 'Cómo se mide',
+    measureSection: 'Medida',
+    optional: 'Opcional',
+    alreadyHave: 'Ya llevo',
+    parent: 'Dentro de',
+    nameLabel: 'Nombre de la meta',
+    kinds: { numeric: 'Número', checklist: 'Lista', milestone: 'Hito', composite: 'Sub-metas' },
+    kindHints: {
+      numeric: 'Tu avance se mide entre el valor inicial y el objetivo.',
+      checklist: 'Los ítems se agregan adentro, después de crear.',
+      milestone: 'Se cumple o no: lo marcas adentro cuando pase.',
+      composite: 'Su avance sale de las sub-metas, que se agregan adentro.',
+    },
   },
 
   frequency: { daily: 'Diario', weekly: 'Semanal', free: 'Libre' },
@@ -105,9 +147,13 @@ export const es = {
     upRange: 'En una meta creciente, el objetivo debe ser mayor que el valor inicial.',
     current: 'Indica tu valor actual.',
     currentRange: 'Tu valor actual debe estar entre el inicial y el objetivo.',
+    items: 'Agrega al menos un ítem.',
   },
 
   edit: {
+    parent: 'Meta principal',
+    noParent: 'Ninguna',
+    moveTitle: 'Mover a…',
     title: 'Editar meta',
     name: 'NOMBRE',
     goal: 'META',
@@ -160,6 +206,18 @@ export const es = {
     seeLess: 'Ver menos',
     seeAll: 'Ver todo',
     historyEmpty: 'Registra tu primer avance para empezar tu historial.',
+    subGoals: 'Sub-metas',
+    subGoalsEmpty: 'Aún no tiene sub-metas.',
+    addSubGoal: 'Añadir sub-meta',
+    subGoalsDone: (done: number, total: number) => `${done} de ${total} sub-metas`,
+    items: 'Ítems',
+    addItem: 'Nuevo ítem',
+    itemsDone: (done: number, total: number) => `${done} de ${total}`,
+    markDone: 'Marcar como hecho',
+    markPending: 'Marcar como pendiente',
+    done: 'Hecho',
+    pending: 'Pendiente',
+    deleteItem: 'Borrar ítem',
   },
 
   log: {

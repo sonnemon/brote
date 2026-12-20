@@ -31,16 +31,25 @@ export const en: Strings = {
 
   greeting: { morning: 'Good morning', afternoon: 'Good afternoon', evening: 'Good evening' },
 
-  tabs: { home: 'Home', settings: 'Settings', newGoal: 'New goal' },
+  tabs: { home: 'Home', constellation: 'Constellation', settings: 'Settings', newGoal: 'New goal' },
 
   home: {
+    mainGoal: 'Main goal',
     title: 'Your goals',
-    settings: 'Settings',
     active: (n: number) => `${n} active`,
     streak: (n: number) => `${n}-day streak`,
     emptyTitle: 'No goals yet',
     emptyText: 'Create your first goal and watch your ring fill up.',
     createFirst: 'Create my first goal',
+  },
+
+  constellation: {
+    you: 'You',
+    backHome: 'Back to Home',
+    landscape: 'Landscape',
+    zoomIn: 'Zoom in',
+    zoomOut: 'Zoom out',
+    empty: 'Your goals will show up here as stars.',
   },
 
   onboarding: {
@@ -53,7 +62,7 @@ export const en: Strings = {
     signIn: 'Sign in',
   },
 
-  units: { pages: 'pages', hours: 'hours', other: 'Other…', otherPlaceholder: 'E.g. steps' },
+  units: { pages: 'pages', hours: 'hours', other: 'Other…', otherPlaceholder: 'E.g. steps', topics: 'topics', items: 'items', milestone: 'milestone' },
 
   newGoal: {
     title: 'New goal',
@@ -88,6 +97,39 @@ export const en: Strings = {
     perWeek: '/ week',
     continue: 'Continue',
     create: 'Create goal',
+    kindTitle: 'What kind of goal?',
+    subGoalOf: (name: string) => `Sub-goal of ${name}`,
+    presets: {
+      scratch: { title: 'From scratch', description: 'A number that goes up or down' },
+      book: { title: 'Book', description: 'Pages read out of a total' },
+      coursePercent: { title: 'Course (%)', description: 'Course progress percentage' },
+      courseTopics: { title: 'Course (topics)', description: 'Course topics to check off' },
+      exam: { title: 'Exam', description: 'Taken or pending' },
+      requirement: { title: 'Requirement', description: 'Something that is done or not' },
+      checklist: { title: 'Checklist', description: 'A list of steps to check off' },
+      composite: { title: 'Main goal', description: 'Groups sub-goals and adds up their progress' },
+    },
+    itemsLabel: 'Items (one per line)',
+    itemsPlaceholder: 'Topic 1\nTopic 2',
+    configTitle: 'Set up',
+    createShort: 'Create',
+    searchPlaceholder: 'Type your goal…',
+    createNamed: (name: string) => `Create “${name}”`,
+    createNamedHint: 'Custom goal',
+    custom: 'Custom goal',
+    measure: 'Measured by',
+    measureSection: 'Measure',
+    optional: 'Optional',
+    alreadyHave: 'Already have',
+    parent: 'Inside',
+    nameLabel: 'Goal name',
+    kinds: { numeric: 'Number', checklist: 'List', milestone: 'Milestone', composite: 'Sub-goals' },
+    kindHints: {
+      numeric: 'Progress is measured between the start value and the target.',
+      checklist: 'Items are added inside, after you create it.',
+      milestone: 'It happens or it doesn’t: mark it inside when it does.',
+      composite: 'Its progress comes from its sub-goals, added inside.',
+    },
   },
 
   frequency: { daily: 'Daily', weekly: 'Weekly', free: 'Anytime' },
@@ -101,9 +143,13 @@ export const en: Strings = {
     upRange: 'For an increasing goal, the target must be higher than the starting value.',
     current: 'Enter your current value.',
     currentRange: 'Your current value must be between the starting value and the target.',
+    items: 'Add at least one item.',
   },
 
   edit: {
+    parent: 'Main goal',
+    noParent: 'None',
+    moveTitle: 'Move to…',
     title: 'Edit goal',
     name: 'NAME',
     goal: 'GOAL',
@@ -156,6 +202,18 @@ export const en: Strings = {
     seeLess: 'See less',
     seeAll: 'See all',
     historyEmpty: 'Log your first progress to start your history.',
+    subGoals: 'Sub-goals',
+    subGoalsEmpty: 'No sub-goals yet.',
+    addSubGoal: 'Add sub-goal',
+    subGoalsDone: (done: number, total: number) => `${done} of ${total} sub-goals`,
+    items: 'Items',
+    addItem: 'New item',
+    itemsDone: (done: number, total: number) => `${done} of ${total}`,
+    markDone: 'Mark as done',
+    markPending: 'Mark as pending',
+    done: 'Done',
+    pending: 'Pending',
+    deleteItem: 'Delete item',
   },
 
   log: {

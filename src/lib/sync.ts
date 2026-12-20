@@ -1,4 +1,4 @@
-export type SyncTable = 'goals' | 'entries';
+export type SyncTable = 'goals' | 'entries' | 'goal_items';
 
 export type SyncRow = { id: string; updated_at: string } & Record<string, unknown>;
 
@@ -23,12 +23,17 @@ export const SYNC_COLUMNS: Record<SyncTable, readonly string[]> = {
     'created_at',
     'updated_at',
     'deleted_at',
+    'parent_id',
+    'kind',
+    'template',
+    'weight',
   ],
   entries: ['id', 'goal_id', 'value', 'note', 'recorded_at', 'created_at', 'updated_at', 'deleted_at'],
+  goal_items: ['id', 'goal_id', 'title', 'position', 'done_at', 'created_at', 'updated_at', 'deleted_at'],
 };
 
-/** Las metas van primero: los registros dependen de ellas. */
-export const SYNC_ORDER: readonly SyncTable[] = ['goals', 'entries'];
+/** Las metas van primero: los registros y los ítems dependen de ellas. */
+export const SYNC_ORDER: readonly SyncTable[] = ['goals', 'entries', 'goal_items'];
 
 const TIMESTAMP_COLUMNS = new Set([
   'deadline',
@@ -38,6 +43,7 @@ const TIMESTAMP_COLUMNS = new Set([
   'updated_at',
   'deleted_at',
   'recorded_at',
+  'done_at',
 ]);
 
 /**
@@ -59,17 +65,11 @@ export function shouldApplyRemote(localUpdatedAt: string | undefined, remoteUpda
   return new Date(remoteUpdatedAt).getTime() > new Date(localUpdatedAt).getTime();
 }
 
-/**
- * Campos de brote-api que la app todavía no guarda (metas anidadas). Mientras tanto, toda meta se sube
- * como una meta simple sin meta principal.
- */
-const GOAL_DEFAULTS = { parent_id: null, kind: 'numeric', template: null, weight: 1 } as const;
-
-/** Fila local → cuerpo que espera brote-api: solo las columnas compartidas, más los campos que faltan. */
+/** Fila local → cuerpo que espera brote-api: solo las columnas compartidas. */
 export function toRemoteRow(table: SyncTable, row: SyncRow): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const column of SYNC_COLUMNS[table]) out[column] = row[column] ?? null;
-  return table === 'goals' ? { ...GOAL_DEFAULTS, ...out } : out;
+  return out;
 }
 
 /** Filas que cambiaron desde el cursor y el cursor nuevo que dio el servidor (null si no hubo filas). */

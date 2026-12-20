@@ -153,9 +153,11 @@ export const getAccount = () => snapshot;
 let debounce: ReturnType<typeof setTimeout> | null = null;
 let running = false;
 let rerun = false;
+/** Mientras se borra la cuenta no se sincroniza: subiría las metas de vuelta al respaldo recién borrado. */
+let deletingAccount = false;
 
 async function runSyncNow() {
-  if (!isCloudConfigured || !session || !computePlus()) return;
+  if (!isCloudConfigured || !session || deletingAccount || !computePlus()) return;
   if (running) {
     rerun = true;
     return;
@@ -379,17 +381,25 @@ export async function signOut() {
  */
 export async function deleteAccount() {
   requireCloud();
-  if (debounce) {
-    clearTimeout(debounce);
-    debounce = null;
+  if (deletingAccount) return;
+  deletingAccount = true;
+  try {
+    if (debounce) {
+      clearTimeout(debounce);
+      debounce = null;
+    }
+    await waitForSync();
+    await apiRequest('DELETE', '/v1/me');
+    await authRequest('DELETE', '/v1/me', undefined, { token: true });
+  } finally {
+    // Si algo falló, la cuenta sigue y el sync vuelve a subir lo que haga falta.
+    deletingAccount = false;
   }
-  await waitForSync();
-  await apiRequest('DELETE', '/v1/me');
-  await authRequest('DELETE', '/v1/me', undefined, { token: true });
-  // El usuario ya no existe: se olvida la sesión sin llamar al servidor.
-  await clearTokens();
-  deleteKv(ACCOUNT_KEY);
+  // El usuario ya no existe: se olvida la sesión sin llamar al servidor. Primero la sesión en memoria,
+  // para que ningún sync arranque con ella mientras se borra el token.
   session = null;
+  deleteKv(ACCOUNT_KEY);
+  await clearTokens();
   await identifyRevenueCat(null);
   // Las metas se quedan en el celular, sin dueño: si entra otra cuenta, se suben a ella.
   forgetSyncUser();

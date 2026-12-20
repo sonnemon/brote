@@ -30,8 +30,8 @@ type Row = SyncRow & { dirty?: boolean; name?: string; synced_at?: string };
 function makeWorld() {
   let clock = 0;
   const serverNow = () => new Date(Date.UTC(2027, 0, 1) + ++clock * 1000).toISOString();
-  const local: Record<SyncTable, Map<string, Row>> = { goals: new Map(), entries: new Map() };
-  const remote: Record<SyncTable, Map<string, Row>> = { goals: new Map(), entries: new Map() };
+  const local: Record<SyncTable, Map<string, Row>> = { goals: new Map(), entries: new Map(), goal_items: new Map() };
+  const remote: Record<SyncTable, Map<string, Row>> = { goals: new Map(), entries: new Map(), goal_items: new Map() };
   const cursors: Partial<Record<SyncTable, string>> = {};
   const calls: string[] = [];
   let failUpsert = false;
@@ -103,9 +103,17 @@ describe('normalizeRemoteRow', () => {
 });
 
 describe('toRemoteRow', () => {
-  it('sube las metas como metas simples mientras la app no guarde metas anidadas', () => {
-    const row = toRemoteRow('goals', { id: 'g', updated_at: T1, name: 'Leer' } as SyncRow);
-    expect(row).toMatchObject({ id: 'g', name: 'Leer', parent_id: null, kind: 'numeric', template: null, weight: 1 });
+  it('sube los campos de metas anidadas', () => {
+    const row = toRemoteRow('goals', {
+      id: 'g',
+      updated_at: T1,
+      name: 'Curso',
+      parent_id: 'p',
+      kind: 'checklist',
+      template: 'course',
+      weight: 2,
+    } as SyncRow);
+    expect(row).toMatchObject({ id: 'g', parent_id: 'p', kind: 'checklist', template: 'course', weight: 2 });
     expect(row.deleted_at).toBeNull();
   });
   it('no sube columnas que solo existen en el celular', () => {
@@ -125,7 +133,7 @@ describe('runSync', () => {
     w.local.goals.set('g', { id: 'g', updated_at: T1, dirty: true });
     w.local.entries.set('e', { id: 'e', updated_at: T1, dirty: true });
     await runSync(w.ports);
-    expect(w.calls).toEqual(['pull:goals', 'pull:entries', 'push:goals', 'push:entries']);
+    expect(w.calls).toEqual(['pull:goals', 'pull:entries', 'pull:goal_items', 'push:goals', 'push:entries']);
   });
 
   it('sube lo pendiente y lo marca limpio', async () => {

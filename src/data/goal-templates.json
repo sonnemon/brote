@@ -1,0 +1,155 @@
+{
+  "version": 1,
+  "categories": [
+    { "id": "popular", "order": 0, "i18n": { "es": "Populares", "en": "Popular" } },
+    { "id": "study", "order": 1, "i18n": { "es": "Estudio", "en": "Study" } },
+    { "id": "health", "order": 2, "i18n": { "es": "Salud", "en": "Health" } },
+    { "id": "money", "order": 3, "i18n": { "es": "Dinero", "en": "Money" } },
+    { "id": "home", "order": 4, "i18n": { "es": "Hogar", "en": "Home" } }
+  ],
+  "templates": [
+    {
+      "id": "save",
+      "order": 10,
+      "categories": ["popular", "money"],
+      "icon": "coins",
+      "named": true,
+      "kind": "numeric",
+      "defaults": { "direction": "up", "unit": "S/", "start_value": 0, "target_value": null, "frequency": "weekly", "template": null },
+      "i18n": {
+        "es": { "title": "Ahorrar", "hint": "Número · S/" },
+        "en": { "title": "Save money", "hint": "Number · S/" }
+      }
+    },
+    {
+      "id": "project",
+      "order": 20,
+      "categories": ["popular"],
+      "icon": "trophy",
+      "named": false,
+      "kind": "composite",
+      "defaults": { "unit": "%", "frequency": "free", "template": null },
+      "i18n": {
+        "es": { "title": "Meta con sub-metas", "hint": "Divide un objetivo grande en partes" },
+        "en": { "title": "Goal with sub-goals", "hint": "Split a big goal into parts" }
+      }
+    },
+    {
+      "id": "courseTopics",
+      "order": 30,
+      "categories": ["popular", "study"],
+      "icon": "lightbulb",
+      "named": true,
+      "kind": "checklist",
+      "defaults": { "frequency": "weekly", "template": "course" },
+      "i18n": {
+        "es": { "title": "Terminar un curso", "hint": "Lista de temas", "unit": "temas" },
+        "en": { "title": "Finish a course", "hint": "List of topics", "unit": "topics" }
+      }
+    },
+    {
+      "id": "exam",
+      "order": 40,
+      "categories": ["popular", "study"],
+      "icon": "medal",
+      "named": true,
+      "kind": "milestone",
+      "defaults": { "frequency": "weekly", "template": "exam" },
+      "i18n": {
+        "es": { "title": "Aprobar un examen", "hint": "Hito · sí o no", "unit": "hito" },
+        "en": { "title": "Pass an exam", "hint": "Milestone · yes or no", "unit": "milestone" }
+      }
+    },
+    {
+      "id": "weight",
+      "order": 50,
+      "categories": ["popular", "health"],
+      "icon": "dumbbell",
+      "named": true,
+      "kind": "numeric",
+      "defaults": { "direction": "down", "unit": "kg", "start_value": null, "target_value": null, "frequency": "weekly", "template": null },
+      "i18n": {
+        "es": { "title": "Bajar de peso", "hint": "Número que baja · kg" },
+        "en": { "title": "Lose weight", "hint": "Number going down · kg" }
+      }
+    },
+    {
+      "id": "book",
+      "order": 60,
+      "categories": ["study"],
+      "icon": "library",
+      "named": true,
+      "kind": "numeric",
+      "defaults": { "direction": "up", "start_value": 0, "target_value": null, "frequency": "weekly", "template": "book" },
+      "i18n": {
+        "es": { "title": "Leer un libro", "hint": "Número · páginas", "unit": "páginas" },
+        "en": { "title": "Read a book", "hint": "Number · pages", "unit": "pages" }
+      }
+    },
+    {
+      "id": "coursePercent",
+      "order": 70,
+      "categories": ["study"],
+      "icon": "lightbulb",
+      "named": true,
+      "kind": "numeric",
+      "defaults": { "direction": "up", "unit": "%", "start_value": 0, "target_value": 100, "frequency": "weekly", "template": "course" },
+      "i18n": {
+        "es": { "title": "Terminar un curso (%)", "hint": "Número · 0 → 100 %" },
+        "en": { "title": "Finish a course (%)", "hint": "Number · 0 → 100 %" }
+      }
+    },
+    {
+      "id": "run",
+      "order": 80,
+      "categories": ["health"],
+      "icon": "footprints",
+      "named": true,
+      "kind": "numeric",
+      "defaults": { "direction": "up", "unit": "km", "start_value": 0, "target_value": null, "frequency": "weekly", "template": null },
+      "i18n": {
+        "es": { "title": "Correr", "hint": "Número · km" },
+        "en": { "title": "Run", "hint": "Number · km" }
+      }
+    },
+    {
+      "id": "debt",
+      "order": 90,
+      "categories": ["money"],
+      "icon": "receipt",
+      "named": true,
+      "kind": "numeric",
+      "defaults": { "direction": "down", "unit": "S/", "start_value": null, "target_value": null, "frequency": "weekly", "template": null },
+      "i18n": {
+        "es": { "title": "Pagar una deuda", "hint": "Número que baja · S/" },
+        "en": { "title": "Pay off a debt", "hint": "Number going down · S/" }
+      }
+    },
+    {
+      "id": "checklist",
+      "order": 100,
+      "categories": ["home"],
+      "icon": "circle-check",
+      "named": false,
+      "kind": "checklist",
+      "defaults": { "frequency": "weekly", "template": null },
+      "i18n": {
+        "es": { "title": "Lista de pasos", "hint": "Lista · los ítems van adentro", "unit": "ítems" },
+        "en": { "title": "List of steps", "hint": "List · items go inside", "unit": "items" }
+      }
+    },
+    {
+      "id": "requirement",
+      "order": 110,
+      "categories": ["home"],
+      "icon": "flag",
+      "named": false,
+      "kind": "milestone",
+      "defaults": { "frequency": "weekly", "template": null },
+      "i18n": {
+        "es": { "title": "Requisito", "hint": "Hito · se cumple o no", "unit": "hito" },
+        "en": { "title": "Requirement", "hint": "Milestone · done or not", "unit": "milestone" }
+      }
+    }
+  ]
+}

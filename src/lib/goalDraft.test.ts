@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest';
 
-import { draftCurrent, draftToInput, validateFrom, validateWhat, type GoalDraft } from './goalDraft';
+import {
+  draftCurrent,
+  draftItems,
+  draftToInput,
+  kindPatch,
+  presetPatch,
+  validateDraft,
+  validateFrom,
+  validateSimple,
+  validateWhat,
+  type GoalDraft,
+} from './goalDraft';
 
 const base: GoalDraft = {
   name: 'Bajar de peso',
@@ -18,6 +29,10 @@ const base: GoalDraft = {
   deadline: new Date('2027-01-31T12:00:00Z'),
   frequency: 'weekly',
   reminder: null,
+  kind: 'numeric',
+  template: null,
+  parentId: null,
+  itemsText: '',
 };
 
 describe('validación', () => {
@@ -55,5 +70,58 @@ describe('avance previo', () => {
   });
   it('guarda el ícono elegido', () => {
     expect(draftToInput({ ...base, icon: 'dumbbell', iconAuto: false }).icon).toBe('dumbbell');
+  });
+});
+
+describe('plantillas y metas anidadas', () => {
+  const simple = { ...base, name: 'AWS', hasDeadline: false };
+
+  it('un libro es una meta numérica de páginas desde 0', () => {
+    const draft = { ...base, ...presetPatch('book'), name: 'Clean Code', targetText: '400' };
+    expect(validateFrom(draft)).toBeNull();
+    expect(draftToInput(draft)).toMatchObject({ kind: 'numeric', template: 'book', unit: 'páginas', start_value: 0, target_value: 400 });
+  });
+
+  it('un curso en % va de 0 a 100', () => {
+    const input = draftToInput({ ...base, ...presetPatch('coursePercent'), name: 'Curso' });
+    expect(input).toMatchObject({ kind: 'numeric', template: 'course', unit: '%', start_value: 0, target_value: 100 });
+  });
+
+  it('una checklist toma un ítem por línea y su objetivo es la cantidad', () => {
+    const draft = { ...simple, ...presetPatch('courseTopics'), itemsText: ' EC2 \n\nS3\nIAM ' };
+    expect(draftItems(draft)).toEqual(['EC2', 'S3', 'IAM']);
+    expect(draftToInput(draft)).toMatchObject({ kind: 'checklist', template: 'course', start_value: 0, target_value: 3, items: ['EC2', 'S3', 'IAM'] });
+    // Se puede crear vacía: los ítems se agregan en su editor.
+    expect(validateSimple({ ...draft, itemsText: '  ' })).toBeNull();
+    expect(draftToInput({ ...draft, itemsText: '' })).toMatchObject({ target_value: 0, items: [] });
+  });
+
+  it('un examen es un hito de 0 a 1', () => {
+    expect(draftToInput({ ...simple, ...presetPatch('exam') })).toMatchObject({ kind: 'milestone', template: 'exam', start_value: 0, target_value: 1, direction: 'up' });
+  });
+
+  it('una meta principal no tiene recordatorio y guarda su meta principal', () => {
+    const input = draftToInput({ ...simple, ...presetPatch('composite'), parentId: 'p', reminder: { weekday: 1, hour: 7, minute: 0 } });
+    expect(input).toMatchObject({ kind: 'composite', unit: '%', target_value: 100, reminder: null, parent_id: 'p' });
+  });
+
+  it('las numéricas también llevan su meta principal', () => {
+    expect(draftToInput({ ...base, parentId: 'p' })).toMatchObject({ kind: 'numeric', parent_id: 'p', items: [] });
+  });
+});
+
+describe('nueva meta en una pantalla', () => {
+  it('cambiar cómo se mide conserva lo demás y ajusta la unidad', () => {
+    expect(kindPatch('checklist', base)).toMatchObject({ kind: 'checklist', template: null });
+    expect(kindPatch('composite', base)).toMatchObject({ kind: 'composite', unit: '%', reminder: null, frequency: 'free' });
+    const composite = { ...base, kind: 'composite' as const, unit: '%', frequency: 'free' as const };
+    expect(kindPatch('numeric', composite)).toMatchObject({ kind: 'numeric', unit: '', frequency: 'weekly' });
+  });
+
+  it('valida según el tipo: rango en las numéricas, solo nombre en las demás', () => {
+    expect(validateDraft(base)).toBeNull();
+    expect(validateDraft({ ...base, targetText: '90' })).not.toBeNull();
+    expect(validateDraft({ ...base, kind: 'checklist', name: 'Curso' })).toBeNull();
+    expect(validateDraft({ ...base, kind: 'milestone', name: ' ' })).not.toBeNull();
   });
 });

@@ -5,11 +5,13 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { Platform } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { initAccount } from '@/db/account';
 import { initLanguage } from '@/db/language';
 import { initReminders } from '@/db/reminders';
 import { initWidgets } from '@/db/widgets';
+import { initOrientation } from '@/lib/orientation';
 import { colors } from '@/theme/tokens';
 
 SplashScreen.preventAutoHideAsync();
@@ -45,12 +47,15 @@ export default function RootLayout() {
 
   useEffect(() => initWidgets(), []);
 
+  useEffect(() => initOrientation(), []);
+
   useEffect(() => (ready ? initReminders() : undefined), [ready]);
 
   if (!ready) return null;
 
   return (
-    <>
+    // Raíz de los gestos (el mapa de la constelación se arrastra y se pellizca).
+    <GestureHandlerRootView style={{ flex: 1 }}>
       <StatusBar style="light" />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
         <Stack.Screen name="(tabs)" />
@@ -72,6 +77,6 @@ export default function RootLayout() {
           }}
         />
       </Stack>
-    </>
+    </GestureHandlerRootView>
   );
 }

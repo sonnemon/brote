@@ -7,11 +7,13 @@ import { GlassCard } from '@/components/GlassCard';
 import { GoalIcon } from '@/components/GoalIcon';
 import { Icon } from '@/components/Icon';
 import { NebulaBackground } from '@/components/NebulaBackground';
+import { NewGoalButton, NewGoalRow } from '@/components/NewGoal';
 import { TAB_BAR_SPACE } from '@/components/OrbeTabBar';
 import { Ring } from '@/components/Ring';
 import { T } from '@/components/T';
 import { useGoals, type GoalView } from '@/db/store';
 import { useStrings } from '@/i18n';
+import type { Strings } from '@/i18n';
 import { formatCurrentOfTarget, formatDayMonth, formatPercent, greeting } from '@/lib/format';
 import { isCompleted, streakDays } from '@/lib/progress';
 import { useLayout, WIDE_CONTENT_WIDTH } from '@/theme/layout';
@@ -20,10 +22,12 @@ import { alpha, colors, readable } from '@/theme/tokens';
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
   const s = useStrings();
-  const goals = useGoals();
+  const allGoals = useGoals();
+  // Inicio muestra las metas sueltas y las principales; las sub-metas viven dentro de su meta principal.
+  const goals = allGoals.filter((goal) => !goal.parent_id);
   const now = new Date();
   const active = goals.filter((goal) => !isCompleted(goal.progress)).length;
-  const streak = goals.reduce((best, goal) => Math.max(best, streakDays(goal.entries, goal.frequency, now)), 0);
+  const streak = allGoals.reduce((best, goal) => Math.max(best, streakDays(goal.entries, goal.frequency, now)), 0);
   const { wide, columns, cardWidth, gap } = useLayout();
 
   return (
@@ -62,14 +66,8 @@ export default function HomeScreen() {
                   {s.home.title}
                 </T>
               </View>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={s.home.settings}
-                onPress={() => router.navigate('/settings')}
-                style={styles.profile}
-              >
-                <Icon name="user" size={20} color={colors.lilac} />
-              </Pressable>
+              {/* Ajustes ya es un tab: el header se queda con la acción principal de la pantalla. */}
+              {goals.length > 0 && <NewGoalButton />}
             </View>
             {goals.length > 0 && (
               <View style={styles.pills}>
@@ -87,6 +85,7 @@ export default function HomeScreen() {
           </View>
         }
         ListEmptyComponent={<EmptyState />}
+        ListFooterComponent={goals.length > 0 ? <NewGoalRow height={wide ? 88 : 72} /> : undefined}
       />
     </View>
   );
@@ -125,10 +124,11 @@ function GoalCard({ goal }: { goal: GoalView }) {
               {goal.name}
             </T>
             <T size={11} color={goal.color}>
-              {down ? s.common.decreasingArrow : s.common.increasingArrow} · {deadline}
+              {goal.kind === 'numeric' ? `${down ? s.common.decreasingArrow : s.common.increasingArrow} · ` : ''}
+              {deadline}
             </T>
             <T size={13} color={colors.textSecondary} numberOfLines={1}>
-              {formatCurrentOfTarget(goal.current, goal.target_value, goal.unit)}
+              {goalSummary(goal, s)}
             </T>
           </View>
           <Ring progress={goal.progress} size={60} strokeWidth={5} color={goal.color}>
@@ -173,10 +173,11 @@ function GoalTile({ goal }: { goal: GoalView }) {
             {goal.name}
           </T>
           <T size={13} color={goal.color}>
-            {down ? s.common.decreasingArrow : s.common.increasingArrow} · {deadline}
+            {goal.kind === 'numeric' ? `${down ? s.common.decreasingArrow : s.common.increasingArrow} · ` : ''}
+            {deadline}
           </T>
           <T size={15} color={colors.textSecondary} numberOfLines={1}>
-            {formatCurrentOfTarget(goal.current, goal.target_value, goal.unit)}
+            {goalSummary(goal, s)}
           </T>
         </View>
       </GlassCard>
@@ -210,16 +211,6 @@ const styles = StyleSheet.create({
   headerWide: { gap: 20, marginBottom: 12 },
   titleRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   titleText: { gap: 2 },
-  profile: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    borderWidth: 1,
-    borderColor: 'rgba(201,182,255,0.4)',
-    backgroundColor: 'rgba(23,19,44,0.6)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   pills: { flexDirection: 'row', gap: 8 },
   pill: { height: 32, paddingHorizontal: 12, borderRadius: 16, borderWidth: 1, flexDirection: 'row', alignItems: 'center', gap: 5 },
   pressed: { opacity: 0.8 },
@@ -235,3 +226,17 @@ const styles = StyleSheet.create({
   emptyText: { textAlign: 'center', lineHeight: 20 },
   emptyButton: { alignSelf: 'stretch', marginTop: 8 },
 });
+
+/** Línea de avance de la tarjeta según cómo se mide la meta. */
+function goalSummary(goal: GoalView, s: Strings): string {
+  switch (goal.kind) {
+    case 'composite':
+      return s.home.mainGoal;
+    case 'checklist':
+      return `${s.detail.itemsDone(goal.current, goal.target_value)} ${goal.unit}`;
+    case 'milestone':
+      return goal.progress >= 1 ? s.detail.done : s.detail.pending;
+    default:
+      return formatCurrentOfTarget(goal.current, goal.target_value, goal.unit);
+  }
+}

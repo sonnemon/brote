@@ -8,6 +8,8 @@ export type UiIconName =
   | 'clock'
   | 'percent'
   | 'star'
+  | 'constellation'
+  | 'phone'
   | 'back'
   | 'close'
   | 'plus'
@@ -125,6 +127,26 @@ function renderIcon(name: UiIconName, s: Record<string, string | number>) {
         <>
           <Circle cx={12} cy={8} r={4} {...s} />
           <Path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6" {...s} />
+        </>
+      );
+    case 'phone':
+      // Teléfono de pie; el switch de horizontal lo gira.
+      return (
+        <>
+          <Rect x={7} y={2.5} width={10} height={19} rx={2.6} {...s} />
+          <Path d="M11 18.5h2" {...s} />
+        </>
+      );
+    case 'constellation':
+      // Cuatro estrellas unidas: la vista de todas las metas y sus sub-metas.
+      return (
+        <>
+          <Path d="M5.5 17.5L10 10.5l7 2.5 1.5-7M10 10.5L8 4.5" {...s} strokeWidth={(s.strokeWidth as number) * 0.7} />
+          <Circle cx={5.5} cy={17.5} r={2} fill={s.stroke as string} />
+          <Circle cx={10} cy={10.5} r={2.4} fill={s.stroke as string} />
+          <Circle cx={17} cy={13} r={1.8} fill={s.stroke as string} />
+          <Circle cx={18.5} cy={6} r={1.5} fill={s.stroke as string} />
+          <Circle cx={8} cy={4.5} r={1.3} fill={s.stroke as string} />
         </>
       );
     case 'star':

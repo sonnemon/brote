@@ -30,6 +30,14 @@ export const gradients = {
   bar: ['#8FE3F0', '#C9B6FF'] as const,
 };
 
+/**
+ * Rueda de colores tomada de la paleta de metas: de cian a menta pasando por azules, lilas, rosas, ámbar y amarillo, y
+ * de vuelta al cian. Son los colores del anillo de tu orbe en la constelación.
+ */
+export const spectrum = [
+  '#8FE3F0', '#93C5FD', '#A5B4FC', '#C9B6FF', '#D8B4FE', '#FF9ECF', '#FDA4AF', '#FFD59E', '#FDE68A', '#B8F2D4',
+] as const;
+
 export const fonts = {
   400: 'Sora_400Regular',
   500: 'Sora_500Medium',
@@ -64,6 +72,20 @@ export const extendedGoalColors: { label: string; values: string[] }[] = [
 export function alpha(hex: string, opacity: number): string {
   const n = parseInt(hex.slice(1), 16);
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${opacity})`;
+}
+
+/** Mezcla dos colores hex: t = 0 devuelve `from`, t = 1 devuelve `to`. */
+export function mix(from: string, to: string, t: number): string {
+  const a = parseInt(from.slice(1), 16);
+  const b = parseInt(to.slice(1), 16);
+  const channel = (shift: number) => {
+    const x = (a >> shift) & 255;
+    const y = (b >> shift) & 255;
+    return Math.round(x + (y - x) * t)
+      .toString(16)
+      .padStart(2, '0');
+  };
+  return `#${channel(16)}${channel(8)}${channel(0)}`;
 }
 
 /**
