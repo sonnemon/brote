@@ -1,13 +1,14 @@
 import { strings } from '../i18n';
 
-import { parseDecimal } from './format';
+import { parseDecimal, parseStart } from './format';
 import { isValidRange, round2, type Direction, type Frequency } from './progress';
 import type { ReminderConfig } from './reminders';
 
 export type GoalEditDraft = {
   name: string;
   direction: Direction;
-  unit: string;
+  /** Id de la unidad (catálogo o propia). */
+  unitId: string;
   color: string;
   icon: string;
   startText: string;
@@ -22,7 +23,7 @@ export type GoalEditDraft = {
 export type GoalUpdate = {
   name: string;
   direction: Direction;
-  unit: string;
+  unit_id: string;
   color: string;
   icon: string;
   start_value: number;
@@ -40,8 +41,8 @@ export const nextFrequency = (frequency: Frequency) => NEXT_FREQUENCY[frequency]
 
 export function validateEdit(draft: GoalEditDraft): string | null {
   if (draft.name.trim() === '') return strings().validation.name;
-  if (draft.unit.trim() === '') return strings().validation.unitEdit;
-  const start = parseDecimal(draft.startText);
+  if (draft.unitId === '') return strings().validation.unitEdit;
+  const start = parseStart(draft.startText);
   const target = parseDecimal(draft.targetText);
   if (!Number.isFinite(start) || !Number.isFinite(target)) return strings().validation.values;
   if (!isValidRange(draft.direction, start, target)) {
@@ -54,15 +55,14 @@ export function validateEdit(draft: GoalEditDraft): string | null {
 }
 
 export function editToUpdate(draft: GoalEditDraft, previousCurrent: number): GoalUpdate {
-  const unit = draft.unit.trim();
   const current = round2(parseDecimal(draft.currentText));
   return {
     name: draft.name.trim(),
     direction: draft.direction,
-    unit,
+    unit_id: draft.unitId,
     color: draft.color,
     icon: draft.icon,
-    start_value: parseDecimal(draft.startText),
+    start_value: parseStart(draft.startText),
     target_value: parseDecimal(draft.targetText),
     deadline: draft.hasDeadline ? draft.deadline.toISOString() : null,
     frequency: draft.frequency,

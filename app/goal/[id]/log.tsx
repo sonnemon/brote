@@ -16,7 +16,6 @@ import {
   heroInputFontSize,
   nudgeText,
   parseDecimal,
-  stepForUnit,
 } from '@/lib/format';
 import { defaultLogMode, lastAddedAmount, quickAmounts, type LogMode } from '@/lib/logAmounts';
 import { computeProgress, round2 } from '@/lib/progress';
@@ -40,7 +39,7 @@ export default function LogScreen() {
  */
 function LogForm({ goal }: { goal: GoalView }) {
   const s = useStrings();
-  const step = stepForUnit(goal.unit);
+  const step = goal.unitStep;
   const presets = quickAmounts(step, lastAddedAmount(goal.start_value, goal.entries));
 
   const [mode, setMode] = useState<LogMode>(() => defaultLogMode(goal.start_value, goal.target_value));

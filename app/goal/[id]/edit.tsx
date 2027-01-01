@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ColorField } from '@/components/ColorPicker';
 import { Icon } from '@/components/Icon';
 import { IconButton } from '@/components/IconPicker';
+import { UnitRow } from '@/components/UnitPicker';
 import { InputRow, Row, Section } from '@/components/ListGroup';
 import { NebulaBackground } from '@/components/NebulaBackground';
 import { ReminderRow } from '@/components/ReminderRow';
@@ -34,7 +35,7 @@ function toDraft(goal: GoalView): GoalEditDraft {
   return {
     name: goal.name,
     direction: goal.direction,
-    unit: goal.unit,
+    unitId: goal.unit_id,
     color: goal.color,
     icon: resolveIconKey(goal.icon),
     startText: String(goal.start_value),
@@ -181,7 +182,7 @@ function EditForm({ goal }: { goal: GoalView }) {
                   valueColor={colors.lilac}
                   onPress={() => update({ direction: draft.direction === 'down' ? 'up' : 'down' })}
                 />
-                <InputRow label={s.edit.unit} value={draft.unit} onChangeText={(unit) => update({ unit })} maxLength={12} />
+                <UnitRow label={s.edit.unit} value={draft.unitId} onChange={(unitId) => update({ unitId })} />
                 <InputRow
                   label={s.edit.startValue}
                   value={draft.startText}

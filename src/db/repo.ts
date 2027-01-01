@@ -11,7 +11,8 @@ export type Goal = {
   id: string;
   name: string;
   direction: Direction;
-  unit: string;
+  /** Id de la unidad del catálogo (kg, pen…) o UUID de una unidad propia (custom_units). */
+  unit_id: string;
   color: string;
   icon: string;
   start_value: number;
@@ -162,12 +163,12 @@ export function insertGoal(input: NewGoalInput): { id: string; justCompleted: bo
   let justCompleted = false;
   db.withTransactionSync(() => {
     db.runSync(
-      `INSERT INTO goals (id, name, direction, unit, color, icon, start_value, target_value, deadline, frequency, reminder_weekday, reminder_hour, reminder_minute, created_at, updated_at, parent_id, kind, template, weight, dirty)
+      `INSERT INTO goals (id, name, direction, unit_id, color, icon, start_value, target_value, deadline, frequency, reminder_weekday, reminder_hour, reminder_minute, created_at, updated_at, parent_id, kind, template, weight, dirty)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
       id,
       input.name,
       input.direction,
-      input.unit,
+      input.unit_id,
       input.color,
       input.icon,
       input.start_value,
@@ -270,11 +271,11 @@ export function updateGoalRow(goalId: string, update: GoalUpdate): boolean {
   let justCompleted = false;
   db.withTransactionSync(() => {
     db.runSync(
-      `UPDATE goals SET name = ?, direction = ?, unit = ?, color = ?, icon = ?, start_value = ?, target_value = ?,
+      `UPDATE goals SET name = ?, direction = ?, unit_id = ?, color = ?, icon = ?, start_value = ?, target_value = ?,
        deadline = ?, frequency = ?, reminder_weekday = ?, reminder_hour = ?, reminder_minute = ?, updated_at = ?, dirty = 1 WHERE id = ?`,
       update.name,
       update.direction,
-      update.unit,
+      update.unit_id,
       update.color,
       update.icon,
       update.start_value,
@@ -330,6 +331,32 @@ export function softDeleteGoal(goalId: string) {
     }
     if (parent?.parent_id) syncCompletion(parent.parent_id, now);
   });
+}
+
+// --- Unidades propias -------------------------------------------------------
+
+export type CustomUnitRow = { id: string; name: string };
+
+export function selectCustomUnits(): CustomUnitRow[] {
+  return db.getAllSync<CustomUnitRow>(
+    'SELECT id, name FROM custom_units WHERE deleted_at IS NULL ORDER BY name COLLATE NOCASE',
+  );
+}
+
+/**
+ * Guarda una unidad propia. El id sale del nombre: si ya existía (o estaba borrada) se reutiliza y
+ * se actualiza cómo se escribe.
+ */
+export function upsertCustomUnit(id: string, name: string) {
+  const now = new Date().toISOString();
+  db.runSync(
+    `INSERT INTO custom_units (id, name, created_at, updated_at, dirty) VALUES (?, ?, ?, ?, 1)
+     ON CONFLICT(id) DO UPDATE SET name = excluded.name, deleted_at = NULL, updated_at = excluded.updated_at, dirty = 1`,
+    id,
+    name,
+    now,
+    now,
+  );
 }
 
 export function getKv(key: string): string | null {

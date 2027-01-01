@@ -9,7 +9,7 @@ import type { Direction, Frequency } from './progress';
  * sin conexión o sin cuenta. Los textos vienen en todos los idiomas y la app elige el suyo.
  */
 
-type Texts = { title: string; hint: string; unit?: string };
+type Texts = { title: string; hint: string };
 
 export type TemplateCategory = { id: string; order: number; title: string };
 
@@ -23,7 +23,8 @@ export type GoalTemplateDef = {
   kind: GoalKind;
   title: string;
   hint: string;
-  unit: string | null;
+  /** Id de la unidad del catálogo (kg, pen…). */
+  unitId: string | null;
   direction: Direction | null;
   /** null: lo llena el usuario. */
   startValue: number | null;
@@ -62,7 +63,7 @@ const readTexts = (value: unknown): Texts | null => {
   if (!isRecord(value)) return null;
   const title = text(value.title);
   if (!title) return null;
-  return { title, hint: text(value.hint) ?? '', unit: text(value.unit) ?? undefined };
+  return { title, hint: text(value.hint) ?? '' };
 };
 
 /**
@@ -105,7 +106,7 @@ export function parseCatalog(raw: unknown, lang: Lang): TemplateCatalog | null {
         kind,
         title: texts.title,
         hint: texts.hint,
-        unit: texts.unit ?? text(defaults.unit),
+        unitId: text(defaults.unit_id),
         direction: oneOf(DIRECTIONS, defaults.direction),
         startValue: finite(defaults.start_value),
         targetValue: finite(defaults.target_value),
@@ -133,12 +134,12 @@ export function templateToDraft(template: GoalTemplateDef, typedName: string): P
     name: typed || (template.named ? template.title : ''),
   };
   if (template.icon) Object.assign(patch, { icon: template.icon, iconAuto: false });
-  if (template.unit !== null) patch.unit = template.unit;
+  if (template.unitId !== null) patch.unitId = template.unitId;
   if (template.frequency) patch.frequency = template.frequency;
-  if (template.kind === 'composite') Object.assign(patch, { unit: '%', frequency: 'free', reminder: null });
+  if (template.kind === 'composite') Object.assign(patch, { unitId: 'percent', frequency: 'free', reminder: null });
   if (template.kind === 'numeric') {
     patch.direction = template.direction ?? 'up';
-    patch.startText = numberText(template.startValue);
+    patch.startText = numberText(template.startValue ?? 0);
     patch.targetText = numberText(template.targetValue);
   }
   return patch;

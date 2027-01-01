@@ -1,6 +1,6 @@
 import { strings } from '../i18n';
 
-import { parseDecimal } from './format';
+import { parseDecimal, parseStart } from './format';
 import type { GoalKind, GoalTemplate } from './nesting';
 import { isValidRange, presetValue, type Direction, type Frequency } from './progress';
 import type { ReminderConfig } from './reminders';
@@ -8,7 +8,8 @@ import type { ReminderConfig } from './reminders';
 export type GoalDraft = {
   name: string;
   direction: Direction;
-  unit: string;
+  /** Unidad elegida: id del catálogo o UUID de una propia; '' si aún no hay. */
+  unitId: string;
   color: string;
   /** Clave del icono (ver goalIcons). */
   icon: string;
@@ -35,7 +36,7 @@ export type GoalDraft = {
 export type NewGoalInput = {
   name: string;
   direction: Direction;
-  unit: string;
+  unit_id: string;
   color: string;
   icon: string;
   start_value: number;
@@ -76,24 +77,23 @@ export const GOAL_PRESETS: readonly GoalPreset[] = [
 
 /** Cambios que una plantilla aplica al borrador. */
 export function presetPatch(preset: GoalPreset): Partial<GoalDraft> {
-  const units = strings().units;
   switch (preset) {
     case 'scratch':
-      return { kind: 'numeric', template: null, direction: 'up', unit: 'kg', startText: '0', targetText: '', iconAuto: true };
+      return { kind: 'numeric', template: null, direction: 'up', unitId: 'kg', startText: '0', targetText: '', iconAuto: true };
     case 'book':
-      return { kind: 'numeric', template: 'book', direction: 'up', unit: units.pages, startText: '0', icon: 'library', iconAuto: false };
+      return { kind: 'numeric', template: 'book', direction: 'up', unitId: 'pages', startText: '0', icon: 'library', iconAuto: false };
     case 'coursePercent':
-      return { kind: 'numeric', template: 'course', direction: 'up', unit: '%', startText: '0', targetText: '100', icon: 'lightbulb', iconAuto: false };
+      return { kind: 'numeric', template: 'course', direction: 'up', unitId: 'percent', startText: '0', targetText: '100', icon: 'lightbulb', iconAuto: false };
     case 'courseTopics':
-      return { kind: 'checklist', template: 'course', unit: units.topics, icon: 'lightbulb', iconAuto: false };
+      return { kind: 'checklist', template: 'course', unitId: 'topics', icon: 'lightbulb', iconAuto: false };
     case 'exam':
-      return { kind: 'milestone', template: 'exam', unit: units.milestone, icon: 'medal', iconAuto: false };
+      return { kind: 'milestone', template: 'exam', unitId: 'milestone', icon: 'medal', iconAuto: false };
     case 'requirement':
-      return { kind: 'milestone', template: null, unit: units.milestone };
+      return { kind: 'milestone', template: null, unitId: 'milestone' };
     case 'checklist':
-      return { kind: 'checklist', template: null, unit: units.items };
+      return { kind: 'checklist', template: null, unitId: 'items' };
     case 'composite':
-      return { kind: 'composite', template: null, unit: '%', icon: 'trophy', iconAuto: false, frequency: 'free', reminder: null };
+      return { kind: 'composite', template: null, unitId: 'percent', icon: 'trophy', iconAuto: false, frequency: 'free', reminder: null };
   }
 }
 
@@ -122,33 +122,32 @@ export function validateDraft(draft: GoalDraft): string | null {
 
 /** Cambiar cómo se mide la meta en Configurar: conserva el nombre, el icono y lo opcional. */
 export function kindPatch(kind: GoalKind, draft: GoalDraft): Partial<GoalDraft> {
-  const units = strings().units;
   switch (kind) {
     case 'numeric':
       return {
         kind,
         template: null,
-        unit: draft.kind === 'numeric' ? draft.unit : '',
+        unitId: draft.kind === 'numeric' ? draft.unitId : '',
         frequency: draft.frequency === 'free' && draft.kind === 'composite' ? 'weekly' : draft.frequency,
       };
     case 'checklist':
-      return { kind, template: null, unit: units.items };
+      return { kind, template: null, unitId: 'items' };
     case 'milestone':
-      return { kind, template: null, unit: units.milestone };
+      return { kind, template: null, unitId: 'milestone' };
     case 'composite':
-      return { kind, template: null, unit: '%', frequency: 'free', reminder: null };
+      return { kind, template: null, unitId: 'percent', frequency: 'free', reminder: null };
   }
 }
 
 export function validateWhat(draft: GoalDraft): string | null {
   if (draft.name.trim() === '') return strings().validation.name;
-  if (draft.unit.trim() === '') return strings().validation.unit;
+  if (draft.unitId === '') return strings().validation.unit;
   return null;
 }
 
 /** Valor actual efectivo del borrador: atajo, valor libre o el inicial. */
 export function draftCurrent(draft: GoalDraft): number {
-  const start = parseDecimal(draft.startText);
+  const start = parseStart(draft.startText);
   if (!draft.hasProgress) return start;
   if (draft.presetFraction !== null) {
     return presetValue(start, parseDecimal(draft.targetText), draft.presetFraction);
@@ -157,7 +156,7 @@ export function draftCurrent(draft: GoalDraft): number {
 }
 
 export function validateFrom(draft: GoalDraft): string | null {
-  const start = parseDecimal(draft.startText);
+  const start = parseStart(draft.startText);
   const target = parseDecimal(draft.targetText);
   if (!Number.isFinite(start) || !Number.isFinite(target)) return strings().validation.values;
   if (!isValidRange(draft.direction, start, target)) {
@@ -173,6 +172,11 @@ export function validateFrom(draft: GoalDraft): string | null {
   return null;
 }
 
+/** La unidad que lleva cada tipo que no es numérico si el borrador no trae una. */
+function defaultUnitFor(kind: GoalKind): string {
+  return kind === 'checklist' ? 'items' : kind === 'milestone' ? 'milestone' : 'percent';
+}
+
 export function draftToInput(draft: GoalDraft): NewGoalInput {
   const nesting = { parent_id: draft.parentId, kind: draft.kind, template: draft.template };
   if (draft.kind !== 'numeric') {
@@ -181,7 +185,7 @@ export function draftToInput(draft: GoalDraft): NewGoalInput {
       ...nesting,
       name: draft.name.trim(),
       direction: 'up',
-      unit: draft.unit.trim() || '%',
+      unit_id: draft.unitId || defaultUnitFor(draft.kind),
       color: draft.color,
       icon: draft.icon,
       start_value: 0,
@@ -193,13 +197,12 @@ export function draftToInput(draft: GoalDraft): NewGoalInput {
       items,
     };
   }
-  const start = parseDecimal(draft.startText);
+  const start = parseStart(draft.startText);
   const current = draftCurrent(draft);
-  const unit = draft.unit.trim();
   return {
     name: draft.name.trim(),
     direction: draft.direction,
-    unit,
+    unit_id: draft.unitId,
     color: draft.color,
     icon: draft.icon,
     start_value: start,

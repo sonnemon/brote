@@ -66,7 +66,18 @@ export const es = {
     signIn: 'Inicia sesión',
   },
 
-  units: { pages: 'páginas', hours: 'horas', other: 'Otra…', otherPlaceholder: 'Ej. pasos', topics: 'temas', items: 'ítems', milestone: 'hito' },
+  units: {
+    title: 'Unidad',
+    none: 'Elegir',
+    mine: 'MIS UNIDADES',
+    create: 'Crear unidad',
+    createHint: 'Se guarda en tu cuenta para usarla en otras metas',
+    newTitle: 'Nueva unidad',
+    nameLabel: 'Nombre',
+    namePlaceholder: 'Ej. vasos, repeticiones, km nadados',
+    save: 'Guardar',
+    preview: (unit: string) => `Se verá así: 12 ${unit}`,
+  },
 
   newGoal: {
     title: 'Nueva meta',

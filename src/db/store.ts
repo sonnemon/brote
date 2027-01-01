@@ -1,8 +1,10 @@
 import { useMemo, useSyncExternalStore } from 'react';
 
+import { subscribeLang } from '@/i18n';
 import type { NewGoalInput } from '@/lib/goalDraft';
 import type { GoalUpdate } from '@/lib/goalEdit';
 import { measureGoals } from '@/lib/nesting';
+import { resolveUnitText } from '@/lib/units';
 
 import {
   getKv,
@@ -20,13 +22,19 @@ import {
   softDeleteGoal,
   softDeleteItem,
   updateGoalRow,
+  upsertCustomUnit,
   type Entry,
   type Goal,
   type GoalItem,
   type NewEntryInput,
 } from './repo';
+import { getRawUnitCatalog, reloadCustomUnits, subscribeUnitCatalog, unitResolver } from './units';
 
 export type GoalView = Goal & {
+  /** Cómo se escribe la unidad en el idioma de la app ("kg", "páginas", "S/" o el nombre de una propia). */
+  unit: string;
+  /** Paso de los botones − / + al registrar. */
+  unitStep: number;
   current: number;
   progress: number;
   entries: Entry[];
@@ -51,11 +59,15 @@ function load(): Snapshot {
   const entriesByGoal = groupByGoal(selectEntries());
   const itemsByGoal = groupByGoal(selectItems());
   const measures = measureGoals(goals, entriesByGoal, itemsByGoal);
+  const unitOf = unitResolver();
   return {
     goals: goals.map((goal) => {
+      const unit = unitOf(goal.unit_id);
       const measure = measures.get(goal.id) ?? { current: goal.start_value, target: goal.target_value, progress: 0 };
       return {
         ...goal,
+        unit: unit.label,
+        unitStep: unit.step,
         // En una checklist el objetivo sigue a la cantidad de ítems aunque el sync aún no lo haya traído.
         target_value: measure.target,
         entries: entriesByGoal.get(goal.id) ?? [],
@@ -75,6 +87,10 @@ export function reloadGoals() {
   snapshot = load();
   listeners.forEach((listener) => listener());
 }
+
+// La etiqueta de la unidad depende del idioma y del catálogo.
+subscribeLang(reloadGoals);
+subscribeUnitCatalog(reloadGoals);
 
 let afterWrite: (() => void) | null = null;
 
@@ -191,6 +207,19 @@ export function setMilestone(goalId: string, done: boolean) {
 export function moveGoal(goalId: string, parentId: string | null) {
   setGoalParent(goalId, parentId);
   refresh();
+}
+
+/**
+ * Crea (o reutiliza) una unidad propia y devuelve su id. Si el nombre ya es una unidad del catálogo
+ * ("kg", "horas"), devuelve esa en vez de duplicarla.
+ */
+export function createCustomUnit(name: string): string {
+  const resolved = resolveUnitText(name, getRawUnitCatalog());
+  if (resolved.kind === 'general') return resolved.id;
+  upsertCustomUnit(resolved.id, resolved.name);
+  reloadCustomUnits();
+  afterWrite?.();
+  return resolved.id;
 }
 
 const ONBOARDED_KEY = 'onboarded';
