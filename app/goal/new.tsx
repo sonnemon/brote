@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Chip } from '@/components/Chip';
 import { ColorField } from '@/components/ColorPicker';
+import { FloatingSheet } from '@/components/FloatingSheet';
 import { GoalIcon } from '@/components/GoalIcon';
 import { Icon } from '@/components/Icon';
 import { IconButton } from '@/components/IconPicker';
@@ -14,8 +15,8 @@ import { NebulaBackground } from '@/components/NebulaBackground';
 import { ReminderRow } from '@/components/ReminderRow';
 import { T } from '@/components/T';
 import { Toggle } from '@/components/Toggle';
-import { Sheet } from '@/components/Sheet';
 import { RoundButton } from '@/components/ui';
+import { UnitRow } from '@/components/UnitPicker';
 import { WidePanel } from '@/components/WidePanel';
 import { refreshGoalTemplates, useGoalTemplates } from '@/db/goalTemplates';
 import { createGoal, useGoal } from '@/db/store';
@@ -58,7 +59,7 @@ function initialDraft(parentId: string | null): GoalDraft {
     kind: 'numeric',
     template: null,
     direction: 'up',
-    unit: '',
+    unitId: '',
     startText: '0',
     targetText: '',
     parentId,
@@ -107,7 +108,7 @@ function NewGoalScreen() {
   };
 
   const chooseCustom = () => {
-    update({ ...initialDraft(parent ?? null), ...presetPatch('scratch'), unit: '', name: query.trim() });
+    update({ ...initialDraft(parent ?? null), ...presetPatch('scratch'), unitId: '', name: query.trim() });
     setStep('config');
   };
 
@@ -364,41 +365,41 @@ function Config({ draft, update, parentName, error }: RowsProps & { parentName: 
   );
 }
 
-/** Lista de tipos de meta: vertical, para que quepan todos los que se agreguen. */
+/** Tipos de meta en un bloque dentro de la tarjeta flotante: tocar uno lo elige y cierra. */
 function KindSheet({ visible, value, onClose, onChange }: { visible: boolean; value: GoalKind; onClose: () => void; onChange: (kind: GoalKind) => void }) {
   const s = useStrings();
   return (
-    <Sheet visible={visible} title={s.newGoal.measure} onClose={onClose}>
-      <ScrollView contentContainerStyle={styles.sheetContent}>
-        <Section>
-          {KINDS.map((kind, i) => {
-            const selected = kind === value;
-            return (
-              <Pressable
-                key={kind}
-                accessibilityRole="radio"
-                accessibilityState={{ selected }}
-                onPress={() => onChange(kind)}
-                style={({ pressed }) => [styles.templateRow, i < KINDS.length - 1 && styles.separator, pressed && styles.rowPressed]}
-              >
-                <View style={[styles.templateIcon, { backgroundColor: alpha(KIND_COLORS[kind], 0.16) }]}>
-                  <GoalIcon name={KIND_CONFIG[kind].icon} size={18} color={KIND_COLORS[kind]} />
-                </View>
-                <View style={styles.flex}>
-                  <T size={15} weight={selected ? 600 : 400}>
-                    {s.newGoal.kinds[kind]}
-                  </T>
-                  <T size={12} color={colors.textSecondary}>
-                    {s.newGoal.kindHints[kind]}
-                  </T>
-                </View>
-                {selected && <Icon name="check" size={18} color={colors.lilac} strokeWidth={2.6} />}
-              </Pressable>
-            );
-          })}
-        </Section>
-      </ScrollView>
-    </Sheet>
+    <FloatingSheet visible={visible} title={s.newGoal.measure} onClose={onClose}>
+      <View style={styles.kindGroup} accessibilityRole="radiogroup">
+        {KINDS.map((kind, i) => {
+          const selected = kind === value;
+          return (
+            <Pressable
+              key={kind}
+              accessibilityRole="radio"
+              accessibilityState={{ selected }}
+              onPress={() => onChange(kind)}
+              style={({ pressed }) => [styles.kindRow, i < KINDS.length - 1 && styles.separator, pressed && styles.rowPressed]}
+            >
+              <View style={[styles.kindIcon, { backgroundColor: alpha(KIND_COLORS[kind], 0.16) }]}>
+                <GoalIcon name={KIND_CONFIG[kind].icon} size={18} color={KIND_COLORS[kind]} />
+              </View>
+              <View style={styles.flex}>
+                <T size={15} weight={600} color={selected ? colors.textStrong : colors.text}>
+                  {s.newGoal.kinds[kind]}
+                </T>
+                <T size={12} color={colors.textSecondary}>
+                  {s.newGoal.kindHints[kind]}
+                </T>
+              </View>
+              <View style={[styles.kindCheck, selected && styles.kindCheckOn]}>
+                {selected && <Icon name="check" size={12} color={colors.onPrimary} strokeWidth={3} />}
+              </View>
+            </Pressable>
+          );
+        })}
+      </View>
+    </FloatingSheet>
   );
 }
 
@@ -414,7 +415,7 @@ function NumericRows({ draft, update }: RowsProps) {
         valueColor={colors.lilac}
         onPress={() => update({ direction: draft.direction === 'down' ? 'up' : 'down' })}
       />
-      <InputRow label={s.newGoal.unit} value={draft.unit} onChangeText={(unit) => update({ unit })} placeholder="kg, km, S/" maxLength={12} />
+      <UnitRow label={s.newGoal.unit} value={draft.unitId} onChange={(unitId) => update({ unitId })} />
       <InputRow label={s.newGoal.startValue} value={draft.startText} onChangeText={(startText) => update({ startText })} placeholder="0" {...decimal} />
       <InputRow label={s.newGoal.target} value={draft.targetText} onChangeText={(targetText) => update({ targetText })} placeholder="0" {...decimal} />
       <InputRow
@@ -469,7 +470,11 @@ const styles = StyleSheet.create({
   nameInput: { flex: 1, minHeight: 48, padding: 0, color: colors.textStrong, fontFamily: fonts[600], fontSize: 22 },
   block: { gap: 8 },
   blockTitle: { paddingLeft: 4 },
-  sheetContent: { ...readable, paddingHorizontal: 20, paddingTop: 8, paddingBottom: 40 },
+  kindGroup: { borderRadius: 20, overflow: 'hidden', backgroundColor: 'rgba(201,182,255,0.05)' },
+  kindRow: { minHeight: 64, paddingHorizontal: 14, paddingVertical: 10, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  kindIcon: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  kindCheck: { width: 22, height: 22, borderRadius: 11, borderWidth: 1.5, borderColor: 'rgba(201,182,255,0.3)', alignItems: 'center', justifyContent: 'center' },
+  kindCheckOn: { borderWidth: 0, backgroundColor: colors.lilac },
 });
 
 /** En iPad se muestra como tarjeta centrada; en iPhone, a pantalla completa como siempre. */

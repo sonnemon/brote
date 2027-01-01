@@ -62,7 +62,7 @@ describe('edición', () => {
   const draft: GoalEditDraft = {
     name: 'Peso',
     direction: 'down',
-    unit: 'kg',
+    unitId: 'kg',
     color: '#C9B6FF',
     icon: 'dumbbell',
     startText: '85',
@@ -84,7 +84,7 @@ describe('edición', () => {
     expect(editToUpdate({ ...draft, currentText: '77' }, 78.4).new_current).toBe(77);
   });
   it('guarda el icono elegido aunque cambie la unidad', () => {
-    expect(editToUpdate({ ...draft, unit: 'km', icon: 'bike' }, 78.4).icon).toBe('bike');
+    expect(editToUpdate({ ...draft, unitId: 'km', icon: 'bike' }, 78.4).icon).toBe('bike');
   });
   it('rota la frecuencia', () => {
     expect(nextFrequency('daily')).toBe('weekly');

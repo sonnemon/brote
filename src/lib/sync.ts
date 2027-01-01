@@ -1,14 +1,18 @@
-export type SyncTable = 'goals' | 'entries' | 'goal_items';
+import unitCatalog from '../data/units.json';
+import { resolveUnitText } from './units';
+
+export type SyncTable = 'custom_units' | 'goals' | 'entries' | 'goal_items';
 
 export type SyncRow = { id: string; updated_at: string } & Record<string, unknown>;
 
 /** Columnas compartidas con brote-api; `dirty` es solo local y `synced_at` solo remoto. */
 export const SYNC_COLUMNS: Record<SyncTable, readonly string[]> = {
+  custom_units: ['id', 'name', 'created_at', 'updated_at', 'deleted_at'],
   goals: [
     'id',
     'name',
     'direction',
-    'unit',
+    'unit_id',
     'color',
     'icon',
     'start_value',
@@ -32,8 +36,8 @@ export const SYNC_COLUMNS: Record<SyncTable, readonly string[]> = {
   goal_items: ['id', 'goal_id', 'title', 'position', 'done_at', 'created_at', 'updated_at', 'deleted_at'],
 };
 
-/** Las metas van primero: los registros y los ítems dependen de ellas. */
-export const SYNC_ORDER: readonly SyncTable[] = ['goals', 'entries', 'goal_items'];
+/** Las unidades propias primero (las metas las usan); luego las metas, de las que dependen registros e ítems. */
+export const SYNC_ORDER: readonly SyncTable[] = ['custom_units', 'goals', 'entries', 'goal_items'];
 
 const TIMESTAMP_COLUMNS = new Set([
   'deadline',
@@ -55,6 +59,11 @@ export function normalizeRemoteRow(table: SyncTable, remote: Record<string, unkn
   for (const column of SYNC_COLUMNS[table]) {
     const value = remote[column] ?? null;
     row[column] = TIMESTAMP_COLUMNS.has(column) && typeof value === 'string' ? new Date(value).toISOString() : value;
+  }
+  // Una meta que el servidor aún no convirtió llega solo con el texto viejo: se convierte aquí igual que él.
+  if (table === 'goals' && typeof row.unit_id !== 'string') {
+    const text = typeof remote.unit === 'string' ? remote.unit : '';
+    row.unit_id = text.trim() === '' ? 'percent' : resolveUnitText(text, unitCatalog).id;
   }
   return row as SyncRow;
 }

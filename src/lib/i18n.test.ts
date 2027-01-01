@@ -43,7 +43,7 @@ describe('en inglés', () => {
   });
   it('traduce validaciones, recordatorios, resumen y CSV', () => {
     setLang('en');
-    expect(validateWhat({ name: ' ', unit: 'kg' } as GoalDraft)).toBe('Give your goal a name.');
+    expect(validateWhat({ name: ' ', unitId: 'kg' } as GoalDraft)).toBe('Give your goal a name.');
     expect(weekdayOptions()[0]).toEqual({ value: 1, label: 'M', name: 'Monday' });
     expect(
       reminderContent({

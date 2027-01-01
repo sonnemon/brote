@@ -62,7 +62,18 @@ export const en: Strings = {
     signIn: 'Sign in',
   },
 
-  units: { pages: 'pages', hours: 'hours', other: 'Other…', otherPlaceholder: 'E.g. steps', topics: 'topics', items: 'items', milestone: 'milestone' },
+  units: {
+    title: 'Unit',
+    none: 'Choose',
+    mine: 'MY UNITS',
+    create: 'Create unit',
+    createHint: 'Saved to your account so you can use it in other goals',
+    newTitle: 'New unit',
+    nameLabel: 'Name',
+    namePlaceholder: 'E.g. glasses, reps, laps',
+    save: 'Save',
+    preview: (unit: string) => `It will look like: 12 ${unit}`,
+  },
 
   newGoal: {
     title: 'New goal',

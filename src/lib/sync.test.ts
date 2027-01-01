@@ -30,8 +30,8 @@ type Row = SyncRow & { dirty?: boolean; name?: string; synced_at?: string };
 function makeWorld() {
   let clock = 0;
   const serverNow = () => new Date(Date.UTC(2027, 0, 1) + ++clock * 1000).toISOString();
-  const local: Record<SyncTable, Map<string, Row>> = { goals: new Map(), entries: new Map(), goal_items: new Map() };
-  const remote: Record<SyncTable, Map<string, Row>> = { goals: new Map(), entries: new Map(), goal_items: new Map() };
+  const local: Record<SyncTable, Map<string, Row>> = { custom_units: new Map(), goals: new Map(), entries: new Map(), goal_items: new Map() };
+  const remote: Record<SyncTable, Map<string, Row>> = { custom_units: new Map(), goals: new Map(), entries: new Map(), goal_items: new Map() };
   const cursors: Partial<Record<SyncTable, string>> = {};
   const calls: string[] = [];
   let failUpsert = false;
@@ -102,6 +102,16 @@ describe('normalizeRemoteRow', () => {
   });
 });
 
+describe('unidades al traer metas', () => {
+  it('una meta sin unit_id se convierte desde el texto viejo', () => {
+    expect(normalizeRemoteRow('goals', { id: 'g', updated_at: T1, unit_id: null, unit: 'Páginas' }).unit_id).toBe('pages');
+    expect(normalizeRemoteRow('goals', { id: 'g', updated_at: T1, unit: 'repeticiones' }).unit_id).toBe(
+      '55568096-03b8-56fc-88db-ae9e9f65ce65',
+    );
+    expect(normalizeRemoteRow('goals', { id: 'g', updated_at: T1, unit_id: 'kg', unit: 'km' }).unit_id).toBe('kg');
+  });
+});
+
 describe('toRemoteRow', () => {
   it('sube los campos de metas anidadas', () => {
     const row = toRemoteRow('goals', {
@@ -115,6 +125,15 @@ describe('toRemoteRow', () => {
     } as SyncRow);
     expect(row).toMatchObject({ id: 'g', parent_id: 'p', kind: 'checklist', template: 'course', weight: 2 });
     expect(row.deleted_at).toBeNull();
+  });
+  it('sube la unidad por id, no como texto', () => {
+    const row = toRemoteRow('goals', { id: 'g', updated_at: T1, unit_id: 'kg', unit: 'kg' } as SyncRow);
+    expect(row.unit_id).toBe('kg');
+    expect(row).not.toHaveProperty('unit');
+  });
+  it('las unidades propias suben solo su nombre', () => {
+    const row = toRemoteRow('custom_units', { id: 'u', updated_at: T1, name: 'reps', dirty: 1 } as SyncRow);
+    expect(Object.keys(row).sort()).toEqual(['created_at', 'deleted_at', 'id', 'name', 'updated_at']);
   });
   it('no sube columnas que solo existen en el celular', () => {
     const row = toRemoteRow('goals', { id: 'g', updated_at: T1, dirty: 1 } as SyncRow);
@@ -133,7 +152,7 @@ describe('runSync', () => {
     w.local.goals.set('g', { id: 'g', updated_at: T1, dirty: true });
     w.local.entries.set('e', { id: 'e', updated_at: T1, dirty: true });
     await runSync(w.ports);
-    expect(w.calls).toEqual(['pull:goals', 'pull:entries', 'pull:goal_items', 'push:goals', 'push:entries']);
+    expect(w.calls).toEqual(['pull:custom_units', 'pull:goals', 'pull:entries', 'pull:goal_items', 'push:goals', 'push:entries']);
   });
 
   it('sube lo pendiente y lo marca limpio', async () => {

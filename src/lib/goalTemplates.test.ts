@@ -17,7 +17,7 @@ const save = {
   icon: 'coins',
   named: true,
   kind: 'numeric',
-  defaults: { direction: 'up', unit: 'S/', start_value: 0, target_value: null, frequency: 'weekly', template: null },
+  defaults: { direction: 'up', unit_id: 'pen', start_value: 0, target_value: null, frequency: 'weekly', template: null },
   i18n: { es: { title: 'Ahorrar', hint: 'Número · S/' }, en: { title: 'Save money', hint: 'Number · S/' } },
 };
 
@@ -28,7 +28,7 @@ describe('catálogo de plantillas', () => {
       expect(parsed?.categories).toHaveLength(5);
       expect(parsed?.templates).toHaveLength(11);
     }
-    expect(parseCatalog(bundled, 'en')?.templates.find((t) => t.id === 'book')).toMatchObject({ title: 'Read a book', unit: 'pages' });
+    expect(parseCatalog(bundled, 'en')?.templates.find((t) => t.id === 'book')).toMatchObject({ title: 'Read a book', unitId: 'pages' });
   });
 
   it('elige el idioma de la app y, si falta, usa otro', () => {
@@ -62,14 +62,14 @@ describe('plantilla a borrador', () => {
   const find = (id: string) => parsed.templates.find((t) => t.id === id)!;
 
   it('usa el título como nombre, salvo que ya hayas escrito uno', () => {
-    expect(templateToDraft(find('save'), '')).toMatchObject({ kind: 'numeric', unit: 'S/', name: 'Ahorrar', startText: '0', targetText: '' });
+    expect(templateToDraft(find('save'), '')).toMatchObject({ kind: 'numeric', unitId: 'pen', name: 'Ahorrar', startText: '0', targetText: '' });
     expect(templateToDraft(find('save'), ' Viaje a Cusco ')).toMatchObject({ name: 'Viaje a Cusco' });
-    expect(templateToDraft(find('project'), '')).toMatchObject({ kind: 'composite', name: '', unit: '%', frequency: 'free' });
+    expect(templateToDraft(find('project'), '')).toMatchObject({ kind: 'composite', name: '', unitId: 'percent', frequency: 'free' });
   });
 
   it('lleva dirección, valores y la etiqueta de plantilla', () => {
-    expect(templateToDraft(find('weight'), '')).toMatchObject({ direction: 'down', unit: 'kg', startText: '', icon: 'dumbbell' });
-    expect(templateToDraft(find('coursePercent'), '')).toMatchObject({ template: 'course', unit: '%', targetText: '100' });
-    expect(templateToDraft(find('courseTopics'), '')).toMatchObject({ kind: 'checklist', template: 'course', unit: 'temas' });
+    expect(templateToDraft(find('weight'), '')).toMatchObject({ direction: 'down', unitId: 'kg', startText: '0', icon: 'dumbbell' });
+    expect(templateToDraft(find('coursePercent'), '')).toMatchObject({ template: 'course', unitId: 'percent', targetText: '100' });
+    expect(templateToDraft(find('courseTopics'), '')).toMatchObject({ kind: 'checklist', template: 'course', unitId: 'topics' });
   });
 });

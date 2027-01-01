@@ -2,7 +2,14 @@ import { strings } from '../i18n';
 
 import { round2 } from './progress';
 
-export const CURRENCY_UNIT = 'S/';
+/** Unidades que van antes del número ("S/ 300", "$ 20"). Las pone el catálogo de unidades. */
+let prefixUnits: ReadonlySet<string> = new Set(['S/', '$', '€', 'MX$']);
+
+export function setPrefixUnits(symbols: readonly string[]) {
+  prefixUnits = new Set(symbols);
+}
+
+const isPrefix = (unit: string) => prefixUnits.has(unit);
 
 export function formatNumber(value: number): string {
   const rounded = round2(Math.abs(value));
@@ -13,15 +20,15 @@ export function formatNumber(value: number): string {
 }
 
 export function formatValue(value: number, unit: string): string {
-  return unit === CURRENCY_UNIT ? `S/ ${formatNumber(value)}` : `${formatNumber(value)} ${unit}`;
+  if (unit === '') return formatNumber(value);
+  return isPrefix(unit) ? `${unit} ${formatNumber(value)}` : `${formatNumber(value)} ${unit}`;
 }
 
 /** "78.4 de 72 kg" · "S/ 3,000 de 4,000" (en inglés, "of") */
 export function formatCurrentOfTarget(current: number, target: number, unit: string): string {
   const of = strings().common.of;
-  return unit === CURRENCY_UNIT
-    ? `S/ ${formatNumber(current)} ${of} ${formatNumber(target)}`
-    : `${formatNumber(current)} ${of} ${formatNumber(target)} ${unit}`;
+  if (isPrefix(unit)) return `${unit} ${formatNumber(current)} ${of} ${formatNumber(target)}`;
+  return `${formatNumber(current)} ${of} ${formatNumber(target)}${unit ? ` ${unit}` : ''}`;
 }
 
 /** Número con signo explícito: "+0.5", "−0.3", "0". */
@@ -32,7 +39,7 @@ export function formatSigned(value: number): string {
 
 export function formatSignedValue(value: number, unit: string): string {
   const signed = formatSigned(value);
-  return unit === CURRENCY_UNIT ? `${signed} S/` : `${signed} ${unit}`;
+  return unit === '' ? signed : `${signed} ${unit}`;
 }
 
 export const formatPercent = (progress: number) => `${Math.round(progress * 100)}%`;
@@ -74,6 +81,11 @@ export function parseDecimal(text: string): number {
   return Number(normalized);
 }
 
+/** Valor inicial de una meta: vacío cuenta como 0, para no obligar a escribirlo. */
+export function parseStart(text: string): number {
+  return text.trim() === '' ? 0 : parseDecimal(text);
+}
+
 /** Suma `delta` al texto del stepper; un texto inválido cuenta como 0. */
 export function nudgeText(text: string, delta: number): string {
   const base = parseDecimal(text);
@@ -84,11 +96,4 @@ export function nudgeText(text: string, delta: number): string {
 export function heroInputFontSize(text: string): number {
   if (text.length <= 5) return 60;
   return text.length <= 7 ? 46 : 34;
-}
-
-export function stepForUnit(unit: string): number {
-  if (unit === CURRENCY_UNIT) return 10;
-  if (unit === 'kg' || unit === 'km') return 0.1;
-  if (unit === 'horas' || unit === 'hours') return 0.5;
-  return 1;
 }

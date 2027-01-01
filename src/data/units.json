@@ -1,0 +1,495 @@
+{
+  "version": 1,
+  "groups": [
+    {
+      "id": "money",
+      "order": 1,
+      "i18n": {
+        "es": "Dinero",
+        "en": "Money"
+      }
+    },
+    {
+      "id": "weight",
+      "order": 2,
+      "i18n": {
+        "es": "Peso",
+        "en": "Weight"
+      }
+    },
+    {
+      "id": "distance",
+      "order": 3,
+      "i18n": {
+        "es": "Distancia",
+        "en": "Distance"
+      }
+    },
+    {
+      "id": "time",
+      "order": 4,
+      "i18n": {
+        "es": "Tiempo",
+        "en": "Time"
+      }
+    },
+    {
+      "id": "count",
+      "order": 5,
+      "i18n": {
+        "es": "Cantidad",
+        "en": "Count"
+      }
+    },
+    {
+      "id": "health",
+      "order": 6,
+      "i18n": {
+        "es": "Salud",
+        "en": "Health"
+      }
+    },
+    {
+      "id": "other",
+      "order": 7,
+      "i18n": {
+        "es": "Otras",
+        "en": "Other"
+      }
+    }
+  ],
+  "units": [
+    {
+      "id": "pen",
+      "group": "money",
+      "order": 1,
+      "prefix": true,
+      "step": 10,
+      "selectable": true,
+      "i18n": {
+        "es": {
+          "symbol": "S/",
+          "name": "Soles"
+        },
+        "en": {
+          "symbol": "S/",
+          "name": "Peruvian soles"
+        }
+      }
+    },
+    {
+      "id": "usd",
+      "group": "money",
+      "order": 2,
+      "prefix": true,
+      "step": 10,
+      "selectable": true,
+      "i18n": {
+        "es": {
+          "symbol": "$",
+          "name": "Dólares"
+        },
+        "en": {
+          "symbol": "$",
+          "name": "US dollars"
+        }
+      }
+    },
+    {
+      "id": "eur",
+      "group": "money",
+      "order": 3,
+      "prefix": true,
+      "step": 10,
+      "selectable": true,
+      "i18n": {
+        "es": {
+          "symbol": "€",
+          "name": "Euros"
+        },
+        "en": {
+          "symbol": "€",
+          "name": "Euros"
+        }
+      }
+    },
+    {
+      "id": "mxn",
+      "group": "money",
+      "order": 4,
+      "prefix": true,
+      "step": 10,
+      "selectable": true,
+      "i18n": {
+        "es": {
+          "symbol": "MX$",
+          "name": "Pesos mexicanos"
+        },
+        "en": {
+          "symbol": "MX$",
+          "name": "Mexican pesos"
+        }
+      }
+    },
+    {
+      "id": "kg",
+      "group": "weight",
+      "order": 5,
+      "prefix": false,
+      "step": 0.1,
+      "selectable": true,
+      "i18n": {
+        "es": {
+          "symbol": "kg",
+          "name": "Kilogramos"
+        },
+        "en": {
+          "symbol": "kg",
+          "name": "Kilograms"
+        }
+      }
+    },
+    {
+      "id": "lb",
+      "group": "weight",
+      "order": 6,
+      "prefix": false,
+      "step": 0.1,
+      "selectable": true,
+      "i18n": {
+        "es": {
+          "symbol": "lb",
+          "name": "Libras"
+        },
+        "en": {
+          "symbol": "lb",
+          "name": "Pounds"
+        }
+      }
+    },
+    {
+      "id": "km",
+      "group": "distance",
+      "order": 7,
+      "prefix": false,
+      "step": 0.1,
+      "selectable": true,
+      "i18n": {
+        "es": {
+          "symbol": "km",
+          "name": "Kilómetros"
+        },
+        "en": {
+          "symbol": "km",
+          "name": "Kilometers"
+        }
+      }
+    },
+    {
+      "id": "mi",
+      "group": "distance",
+      "order": 8,
+      "prefix": false,
+      "step": 0.1,
+      "selectable": true,
+      "i18n": {
+        "es": {
+          "symbol": "mi",
+          "name": "Millas"
+        },
+        "en": {
+          "symbol": "mi",
+          "name": "Miles"
+        }
+      }
+    },
+    {
+      "id": "m",
+      "group": "distance",
+      "order": 9,
+      "prefix": false,
+      "step": 1,
+      "selectable": true,
+      "i18n": {
+        "es": {
+          "symbol": "m",
+          "name": "Metros"
+        },
+        "en": {
+          "symbol": "m",
+          "name": "Meters"
+        }
+      }
+    },
+    {
+      "id": "hours",
+      "group": "time",
+      "order": 10,
+      "prefix": false,
+      "step": 0.5,
+      "selectable": true,
+      "i18n": {
+        "es": {
+          "symbol": "h",
+          "name": "Horas"
+        },
+        "en": {
+          "symbol": "h",
+          "name": "Hours"
+        }
+      }
+    },
+    {
+      "id": "minutes",
+      "group": "time",
+      "order": 11,
+      "prefix": false,
+      "step": 1,
+      "selectable": true,
+      "i18n": {
+        "es": {
+          "symbol": "min",
+          "name": "Minutos"
+        },
+        "en": {
+          "symbol": "min",
+          "name": "Minutes"
+        }
+      }
+    },
+    {
+      "id": "days",
+      "group": "time",
+      "order": 12,
+      "prefix": false,
+      "step": 1,
+      "selectable": true,
+      "i18n": {
+        "es": {
+          "symbol": "días",
+          "name": "Días"
+        },
+        "en": {
+          "symbol": "days",
+          "name": "Days"
+        }
+      }
+    },
+    {
+      "id": "pages",
+      "group": "count",
+      "order": 13,
+      "prefix": false,
+      "step": 1,
+      "selectable": true,
+      "i18n": {
+        "es": {
+          "symbol": "páginas",
+          "name": "Páginas"
+        },
+        "en": {
+          "symbol": "pages",
+          "name": "Pages"
+        }
+      }
+    },
+    {
+      "id": "books",
+      "group": "count",
+      "order": 14,
+      "prefix": false,
+      "step": 1,
+      "selectable": true,
+      "i18n": {
+        "es": {
+          "symbol": "libros",
+          "name": "Libros"
+        },
+        "en": {
+          "symbol": "books",
+          "name": "Books"
+        }
+      }
+    },
+    {
+      "id": "times",
+      "group": "count",
+      "order": 15,
+      "prefix": false,
+      "step": 1,
+      "selectable": true,
+      "i18n": {
+        "es": {
+          "symbol": "veces",
+          "name": "Veces"
+        },
+        "en": {
+          "symbol": "times",
+          "name": "Times"
+        }
+      }
+    },
+    {
+      "id": "sessions",
+      "group": "count",
+      "order": 16,
+      "prefix": false,
+      "step": 1,
+      "selectable": true,
+      "i18n": {
+        "es": {
+          "symbol": "sesiones",
+          "name": "Sesiones"
+        },
+        "en": {
+          "symbol": "sessions",
+          "name": "Sessions"
+        }
+      }
+    },
+    {
+      "id": "steps",
+      "group": "count",
+      "order": 17,
+      "prefix": false,
+      "step": 1,
+      "selectable": true,
+      "i18n": {
+        "es": {
+          "symbol": "pasos",
+          "name": "Pasos"
+        },
+        "en": {
+          "symbol": "steps",
+          "name": "Steps"
+        }
+      }
+    },
+    {
+      "id": "items",
+      "group": "count",
+      "order": 18,
+      "prefix": false,
+      "step": 1,
+      "selectable": true,
+      "i18n": {
+        "es": {
+          "symbol": "ítems",
+          "name": "Ítems"
+        },
+        "en": {
+          "symbol": "items",
+          "name": "Items"
+        }
+      }
+    },
+    {
+      "id": "topics",
+      "group": "count",
+      "order": 19,
+      "prefix": false,
+      "step": 1,
+      "selectable": true,
+      "i18n": {
+        "es": {
+          "symbol": "temas",
+          "name": "Temas"
+        },
+        "en": {
+          "symbol": "topics",
+          "name": "Topics"
+        }
+      }
+    },
+    {
+      "id": "kcal",
+      "group": "health",
+      "order": 20,
+      "prefix": false,
+      "step": 1,
+      "selectable": true,
+      "i18n": {
+        "es": {
+          "symbol": "kcal",
+          "name": "Calorías"
+        },
+        "en": {
+          "symbol": "kcal",
+          "name": "Calories"
+        }
+      }
+    },
+    {
+      "id": "liters",
+      "group": "health",
+      "order": 21,
+      "prefix": false,
+      "step": 1,
+      "selectable": true,
+      "i18n": {
+        "es": {
+          "symbol": "L",
+          "name": "Litros"
+        },
+        "en": {
+          "symbol": "L",
+          "name": "Liters"
+        }
+      }
+    },
+    {
+      "id": "glasses",
+      "group": "health",
+      "order": 22,
+      "prefix": false,
+      "step": 1,
+      "selectable": true,
+      "i18n": {
+        "es": {
+          "symbol": "vasos",
+          "name": "Vasos de agua"
+        },
+        "en": {
+          "symbol": "glasses",
+          "name": "Glasses of water"
+        }
+      }
+    },
+    {
+      "id": "percent",
+      "group": "other",
+      "order": 23,
+      "prefix": false,
+      "step": 1,
+      "selectable": true,
+      "i18n": {
+        "es": {
+          "symbol": "%",
+          "name": "Porcentaje"
+        },
+        "en": {
+          "symbol": "%",
+          "name": "Percent"
+        }
+      }
+    },
+    {
+      "id": "milestone",
+      "group": "other",
+      "order": 24,
+      "prefix": false,
+      "step": 1,
+      "selectable": false,
+      "i18n": {
+        "es": {
+          "symbol": "hito",
+          "name": "Hito"
+        },
+        "en": {
+          "symbol": "milestone",
+          "name": "Milestone"
+        }
+      }
+    }
+  ]
+}
